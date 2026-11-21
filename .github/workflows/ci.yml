@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Package, workflow definitions, and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYSPARK_PYTHON: python
+      PYSPARK_DRIVER_PYTHON: python
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Java for PySpark
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install generator and platform dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r synthetic_data/requirements.txt
+          python -m pip install -e '.[spark]'
+
+      - name: Check Python and AWS definition syntax
+        run: |
+          python -m compileall -q ingestion processing synthetic_data tests scripts
+          python scripts/validate_aws_definitions.py
+
+      - name: Run repository test suite
+        run: python -m pytest -q

@@ -143,7 +143,7 @@ flowchart TB
 
 This is a logical least-privilege boundary, not an IAM policy or proof of access. Exact bucket, role and KMS permissions must be validated by the human AWS owner before deployment. Block public access and do not use repository-stored credentials.
 
-## CI/CD proposal
+## CI/CD implementation
 
 ```mermaid
 flowchart LR
@@ -158,7 +158,7 @@ flowchart LR
   Gate -->|no| Fail[Block merge]
 ```
 
-Deployment is a future gated stage. No GitHub Actions workflow or AWS OIDC trust is currently configured.
+The CI checks are configured; the OIDC/deployment path in this diagram remains a future gated stage. No AWS OIDC trust or deployment job is configured.
 
 ## Proposed storage layout
 
@@ -194,9 +194,13 @@ Use Step Functions as the proposed primary cross-service coordinator: validate i
 
 Iceberg may provide atomic table updates, schema evolution and snapshot/time-travel behavior useful for curated data, but introduces catalog, compaction, maintenance and engine-compatibility work. First implement/test local Parquet contracts. Then verify supported Glue version, Spark/Iceberg runtime configuration, Glue Catalog integration, Athena engine support and required write/update operations in `ap-south-1`. Keep plain Parquet if this adds cost or operational burden beyond the project's demonstrated need.
 
-## CI/CD proposal
+## CI checks and deployment boundary
 
-GitHub Actions should run root-configured unit tests, lint and formatting checks on pull requests. Deployment is a later gated workflow using GitHub OIDC and narrowly scoped AWS roles; no long-lived AWS keys. No GitHub Actions workflow or AWS OIDC trust is currently configured. Do not add deployment automation before local package/test boundaries are stable.
+`.github/workflows/ci.yml` runs package setup, Python/AWS-definition syntax checks,
+and the repository test suite on pull requests to `main` or manual dispatch. It
+has read-only repository permissions and no AWS credentials. The workflow does
+not deploy; AWS OIDC and a separately reviewed deployment stage remain future
+work.
 
 ## Implementation roadmap
 
@@ -209,7 +213,7 @@ GitHub Actions should run root-configured unit tests, lint and formatting checks
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, logs and failure alarms implemented locally; AWS deployment pending |
 | 6 - streaming | Temporary Kinesis demo, replay and cleanup | Bounded producer and event envelope implemented locally; consumer, S3 sink, stream lifecycle and AWS verification pending |
-| 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Planned; no GitHub Actions workflow configured |
+| 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | PR/manual CI and AWS definition checks implemented locally; first GitHub run and AWS end-to-end evidence pending |
 
 ## Initial risk register
 

@@ -20,6 +20,8 @@ Initial Athena Gold view definitions for daily transactions, merchant activity, 
 
 A Standard Step Functions definition and CloudFormation template for bounded Glue batch orchestration, execution logs, and failure/timeout alarms are in [`orchestration/`](orchestration/) and [`infrastructure/orchestration-monitoring.yaml`](infrastructure/orchestration-monitoring.yaml). They require a deployed Glue job and AWS resources; this repository has not deployed or run them. See [`monitoring/README.md`](monitoring/README.md) for signal coverage and response steps. A bounded Parquet-to-Kinesis event producer for three event datasets is implemented in [`ingestion/streaming/`](ingestion/streaming/); stream consumption and S3 event landing remain pending.
 
+Pull-request and manual CI checks are configured in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). The first hosted run is pending; the workflow runs the existing repository tests and static AWS-definition checks and has no AWS deployment step.
+
 ## Intended future architecture
 
 ```text
