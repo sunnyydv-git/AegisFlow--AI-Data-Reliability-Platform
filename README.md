@@ -18,6 +18,8 @@ PySpark Silver transformations and quarantine rules for all six datasets are imp
 
 Initial Athena Gold view definitions for daily transactions, merchant activity, login security, and fraud signal trends are in [`sql/gold/`](sql/gold/). They assume Silver tables are registered in `aegisflow_silver`; no Athena database, tables, or views have been deployed.
 
+A Standard Step Functions definition and CloudFormation template for bounded Glue batch orchestration, execution logs, and failure/timeout alarms are in [`orchestration/`](orchestration/) and [`infrastructure/orchestration-monitoring.yaml`](infrastructure/orchestration-monitoring.yaml). They require a deployed Glue job and AWS resources; this repository has not deployed or run them. See [`monitoring/README.md`](monitoring/README.md) for signal coverage and response steps.
+
 ## Intended future architecture
 
 ```text

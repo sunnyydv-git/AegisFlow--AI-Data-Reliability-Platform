@@ -1,0 +1,77 @@
+{
+  "Comment": "Run one manifested AegisFlow Bronze batch through the Silver Glue job.",
+  "StartAt": "ValidateInput",
+  "States": {
+    "ValidateInput": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "And": [
+            { "Variable": "$.batch_id", "IsPresent": true },
+            { "Variable": "$.batch_id", "IsString": true },
+            { "Variable": "$.batch_id", "StringGreaterThan": "" },
+            { "Variable": "$.manifest_uri", "IsPresent": true },
+            { "Variable": "$.manifest_uri", "IsString": true },
+            { "Variable": "$.manifest_uri", "StringMatches": "s3://*" }
+          ],
+          "Next": "RunSilverJob"
+        }
+      ],
+      "Default": "InvalidInput"
+    },
+    "RunSilverJob": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "${GlueJobName}",
+        "Arguments": {
+          "--manifest-uri.$": "$.manifest_uri",
+          "--batch-id.$": "$.batch_id"
+        }
+      },
+      "ResultPath": "$.glue_run",
+      "TimeoutSeconds": 7200,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Glue.ConcurrentRunsExceededException",
+            "Glue.OperationTimeoutException",
+            "Glue.InternalServiceException"
+          ],
+          "IntervalSeconds": 5,
+          "BackoffRate": 2,
+          "MaxAttempts": 3
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.failure",
+          "Next": "GlueJobFailed"
+        }
+      ],
+      "Next": "ReturnSuccess"
+    },
+    "ReturnSuccess": {
+      "Type": "Pass",
+      "Parameters": {
+        "batch_id.$": "$.batch_id",
+        "manifest_uri.$": "$.manifest_uri",
+        "status": "SUCCEEDED",
+        "glue_job_name.$": "$.glue_run.JobName",
+        "glue_job_run_id.$": "$.glue_run.JobRunID"
+      },
+      "End": true
+    },
+    "InvalidInput": {
+      "Type": "Fail",
+      "Error": "AegisFlow.InvalidBatchInput",
+      "Cause": "Input must include a non-empty batch_id and an S3 manifest_uri."
+    },
+    "GlueJobFailed": {
+      "Type": "Fail",
+      "Error": "AegisFlow.SilverJobFailed",
+      "Cause": "Silver Glue job failed or timed out; inspect the Step Functions execution and Glue/CloudWatch logs."
+    }
+  }
+}

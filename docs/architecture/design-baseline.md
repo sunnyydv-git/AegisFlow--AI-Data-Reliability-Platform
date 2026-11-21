@@ -98,24 +98,28 @@ flowchart LR
 
 Prefer a temporary Kinesis stream and a finite demonstration run. A continuously running consumer is not part of the initial cost baseline. The consumer design must document at-least-once delivery and use a stable event identifier for duplicate handling; do not claim exactly-once delivery across Kinesis and S3.
 
-## Orchestration proposal
+## Batch orchestration implementation
 
 ```mermaid
 stateDiagram-v2
   [*] --> ValidateInput
-  ValidateInput --> StartGlue: valid batch
-  ValidateInput --> Failed: invalid manifest
-  StartGlue --> WaitForGlue
-  WaitForGlue --> InspectResult
-  InspectResult --> PublishStatus: succeeded
-  InspectResult --> Retry: transient failure and attempts remain
-  Retry --> StartGlue
-  InspectResult --> Failed: permanent failure / retries exhausted
-  PublishStatus --> [*]
-  Failed --> [*]
+  ValidateInput --> InvalidInput: missing or malformed fields
+  ValidateInput --> RunSilverJob: batch ID and S3 manifest URI present
+  RunSilverJob --> RunSilverJob: selected transient errors; bounded retries
+  RunSilverJob --> ReturnSuccess: Glue job succeeds
+  RunSilverJob --> GlueJobFailed: permanent failure, exhausted retries, or timeout
+  ReturnSuccess --> [*]
+  InvalidInput --> [*]
+  GlueJobFailed --> [*]
 ```
 
-EventBridge may start the workflow on a schedule. Step Functions owns retry and terminal status. Glue performs data work. Lambda is optional for a small manifest/notification task only.
+`orchestration/state-machine.asl.json` implements the bounded batch path above:
+it validates required input fields, starts the named Glue job with `.sync`,
+retries selected transient errors, and returns terminal success/failure. The
+CloudFormation artifact also configures execution logs and failure/timeout
+alarms. EventBridge scheduling remains deferred until the Glue job and
+idempotent publication behavior exist. AWS deployment and runtime verification
+are pending. Lambda remains optional for small event tasks only.
 
 ## Security boundary proposal
 
@@ -198,7 +202,7 @@ GitHub Actions should run root-configured unit tests, lint and formatting checks
 | 2 — batch/Bronze | Local batch manifest and S3 adapter with handoff | Implemented and locally tested; AWS pending |
 | 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Implemented as local PySpark DataFrames; AWS job/output publication pending |
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
-| 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | Planned |
+| 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, logs and failure alarms implemented locally; AWS deployment pending |
 | 6 — streaming | Temporary Kinesis demo, replay and cleanup | Planned |
 | 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Planned; no GitHub Actions workflow configured |
 
