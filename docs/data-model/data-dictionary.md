@@ -1,6 +1,6 @@
 # Source Data Dictionary
 
-**Status:** Implemented source contract, extracted from `synthetic_data/generator/output/writers.py`. Generator output only; no Silver/Gold contract is implemented yet.
+**Status:** Source contract extracted from `synthetic_data/generator/output/writers.py`; Silver contract is implemented locally in `processing/silver/`. Initial Gold view SQL is in `sql/gold/`. No AWS catalog or views have been deployed.
 
 Partition values `year` and `month` are encoded in paths for transactions and login events, not in the Parquet files. All field names and physical types below reflect the explicit Arrow writer schemas.
 

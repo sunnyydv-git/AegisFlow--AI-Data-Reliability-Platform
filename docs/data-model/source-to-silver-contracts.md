@@ -71,4 +71,4 @@ Emit per dataset and batch: input rows, structurally readable rows, accepted row
 | login_events | Immutable source strings and partition paths | UTC event timestamp, validated auth fields, lineage | Failed-login and login behavior metrics |
 | fraud_signals | Immutable typed signal records | Validated signal table with lineage | Signal counts/severity trends |
 
-Gold definitions remain subject to SQL review; no source field beyond the documented generator schema is assumed.
+Initial Gold view definitions are implemented as Athena SQL under `sql/gold/`; no source field beyond the documented generator schema is assumed.

@@ -10,11 +10,13 @@ To install its dependencies and run the small development configuration or tests
 
 The Phase 0 inspection and evidence-based design baseline are in [`docs/phase-0-repository-audit.md`](docs/phase-0-repository-audit.md), [`docs/architecture/design-baseline.md`](docs/architecture/design-baseline.md), and [`docs/data-model/data-dictionary.md`](docs/data-model/data-dictionary.md). Platform components described there are proposed; no AWS services are deployed.
 
-The root pytest configuration now targets the existing generator suite. Run it from the repository root with `python -m pytest -q`. Proposed Silver typing, validation, deduplication, and lineage rules are documented in [`docs/data-model/source-to-silver-contracts.md`](docs/data-model/source-to-silver-contracts.md); transformation code is not implemented yet.
+The root pytest configuration targets the generator and platform tests. Run it from the repository root with `python -m pytest -q`. Silver typing, validation, deterministic deduplication, and lineage rules are implemented locally in [`processing/silver/`](processing/silver/) and documented in [`docs/data-model/source-to-silver-contracts.md`](docs/data-model/source-to-silver-contracts.md).
 
 Local Parquet batch staging and an optional S3 uploader are implemented in [`ingestion/batch/`](ingestion/batch/). Their tests use temporary files and a fake S3 client. AWS upload has not been run or deployed; see [`ingestion/README.md`](ingestion/README.md) for commands and the human-operated AWS handoff.
 
 PySpark Silver transformations and quarantine rules for all six datasets are implemented in [`processing/silver/`](processing/silver/) and locally tested with PySpark 3.5. AWS Glue execution and persistent Silver output are still pending; see [`processing/README.md`](processing/README.md).
+
+Initial Athena Gold view definitions for daily transactions, merchant activity, login security, and fraud signal trends are in [`sql/gold/`](sql/gold/). They assume Silver tables are registered in `aegisflow_silver`; no Athena database, tables, or views have been deployed.
 
 ## Intended future architecture
 

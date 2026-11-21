@@ -2,7 +2,7 @@
 
 ## Status
 
-Six PySpark Silver transformations and record-level quality reporting are implemented and locally tested with PySpark 3.5.9. AWS Glue execution, S3 Silver/quarantine publication, and Gold outputs are not yet implemented or verified.
+Six PySpark Silver transformations and record-level quality reporting are implemented and locally tested with PySpark 3.5.9. AWS Glue execution and S3 Silver/quarantine publication are not implemented or verified. Initial Gold Athena view definitions are in `../sql/gold/` but have not been deployed.
 
 ## Purpose and inputs
 

@@ -1,6 +1,6 @@
 # AegisFlow Design Baseline
 
-**Status:** PROPOSED; based on the repository audit. This is a design foundation, not implemented or AWS-verified behavior.
+**Status:** Architecture and AWS behavior remain unverified. Local batch ingestion, PySpark Silver transformations, and initial Athena Gold view SQL are implemented; AWS execution and publication are pending.
 
 ## Charter and requirements summary
 
@@ -149,7 +149,7 @@ flowchart LR
   Gate -->|no| Fail[Block merge]
 ```
 
-Deployment is a future gated stage. No workflow or AWS OIDC trust is currently configured.
+Deployment is a future gated stage. No GitHub Actions workflow or AWS OIDC trust is currently configured.
 
 ## Proposed storage layout
 
@@ -187,7 +187,7 @@ Iceberg may provide atomic table updates, schema evolution and snapshot/time-tra
 
 ## CI/CD proposal
 
-GitHub Actions should run root-configured unit tests, lint and formatting checks on pull requests. Deployment is a later gated workflow using GitHub OIDC and narrowly scoped AWS roles; no long-lived AWS keys. Repository currently has no workflow files, remote, or commits. Do not add deployment automation before local package/test boundaries are stable.
+GitHub Actions should run root-configured unit tests, lint and formatting checks on pull requests. Deployment is a later gated workflow using GitHub OIDC and narrowly scoped AWS roles; no long-lived AWS keys. No GitHub Actions workflow or AWS OIDC trust is currently configured. Do not add deployment automation before local package/test boundaries are stable.
 
 ## Implementation roadmap
 
@@ -197,10 +197,10 @@ GitHub Actions should run root-configured unit tests, lint and formatting checks
 | 1 — foundation | Requirements/contracts, root test discovery, style/logging/config decisions | Root test discovery and contracts documented |
 | 2 — batch/Bronze | Local batch manifest and S3 adapter with handoff | Implemented and locally tested; AWS pending |
 | 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Implemented as local PySpark DataFrames; AWS job/output publication pending |
-| 4 — Gold/SQL | Risk summaries, Athena SQL and table-format decision | Planned |
+| 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | Planned |
 | 6 — streaming | Temporary Kinesis demo, replay and cleanup | Planned |
-| 7 — CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Planned |
+| 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Planned; no GitHub Actions workflow configured |
 
 ## Initial risk register
 
