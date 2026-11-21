@@ -2,7 +2,7 @@
 
 ## Status
 
-Local Parquet staging and an S3 publication adapter are implemented. Local behavior is tested without AWS. S3 upload has unit coverage through a fake client, but has not been run against AWS. Kinesis streaming is planned and not implemented.
+Local Parquet staging, an S3 publication adapter, and a bounded Parquet-to-Kinesis producer are implemented. The Kinesis producer has not been run against AWS. A stream consumer, S3 event sink, and stream infrastructure remain pending.
 
 ## Purpose and flow
 
@@ -51,6 +51,52 @@ python -m ingestion.batch.cli `
 ```
 
 The adapter uses boto3's standard credential chain. Do not pass credentials on the command line or store keys in the repository. `AWS_PROFILE` may select a locally configured profile. S3 upload requires network access and an existing resource; no bucket is created by this code.
+
+## Bounded Kinesis producer
+
+Install the optional streaming dependencies and publish a fixed number of rows
+from one generated event dataset to an already-existing Kinesis stream:
+
+```powershell
+python -m pip install -e ".[stream]"
+python -m ingestion.streaming.cli `
+  --source data/dev/transactions `
+  --dataset transactions `
+  --stream-name <existing-stream-name> `
+  --region ap-south-1 `
+  --max-events 100
+```
+
+Supported sources are `transactions`, `login_events`, and `fraud_signals`.
+Input Parquet files are read in deterministic path order. `--max-events` is a
+hard per-invocation limit. The producer sends bounded `PutRecords` calls,
+retries only selected per-record throttling/internal errors, and reports
+exhausted record failures with their event IDs. It uses at most 500 records,
+caps events at 1 MiB, and applies a conservative 4 MiB request-size ceiling.
+`PutRecords` does not guarantee source ordering, so consumers must use
+`occurred_at`, `source_file`, and `source_row_number` when they need a
+deterministic event-time order. Grant the caller `kinesis:PutRecords` on the
+one demo stream only; the code does not create or delete streams.
+
+Each record is a versioned envelope with a stable transport `event_id`, source
+business key in `source_event_id`, `event_type`, raw `occurred_at`, and the
+unmodified source row under `payload`. The transport ID hashes dataset, relative
+source file, row number, and canonical payload. Replaying the same files and
+row ordering produces the same IDs; two source rows with the same business key
+remain distinct so Silver can report `DUPLICATE_KEY`. Partitioning uses the
+customer ID for transaction/login events and transaction ID for fraud signals.
+Missing source IDs remain missing in `source_event_id` and `payload` for
+downstream quality rules. Per-record retries are bounded; a network timeout can
+be ambiguous, so rerunning may redeliver records. Consumers can deduplicate
+transport retries by `event_id` and must treat the stream as at-least-once.
+
+This milestone supplies the bounded producer only. It does not validate source
+rows, checkpoint shard positions, consume Kinesis, persist raw stream records
+to S3, or quarantine malformed envelopes. Do not claim an end-to-end streaming
+pipeline until those pieces are implemented and verified. For a cost-conscious
+demo, provision one short-lived stream, publish a small fixed limit, collect
+consumer evidence, then delete the dedicated stream after confirming no other
+workflow uses it. No stream has been created by this project.
 
 ## Tests
 

@@ -82,11 +82,11 @@ sequenceDiagram
   A->>S: Query catalogued curated tables
 ```
 
-## Streaming workflow proposal
+## Streaming workflow proposal and current implementation
 
 ```mermaid
 flowchart LR
-  Producer[Bounded synthetic event producer] --> K[Kinesis Data Streams]
+  Producer[Bounded Parquet event producer] --> K[Kinesis Data Streams]
   K --> Consumer[On-demand / short-lived consumer]
   Consumer --> Validate[Validate event envelope and idempotency key]
   Validate -->|valid| Raw[(S3 Bronze event objects)]
@@ -95,6 +95,11 @@ flowchart LR
   Consumer -. shard position / replay .-> K
   Consumer -. metrics and errors .-> CW[CloudWatch]
 ```
+
+`ingestion.streaming` implements the bounded producer and stable event
+envelope for transaction, login, and fraud-signal rows. The Kinesis consumer,
+S3 event landing, quarantine path, stream provisioning, replay checkpointing,
+and AWS verification remain pending; the diagram describes the target flow.
 
 Prefer a temporary Kinesis stream and a finite demonstration run. A continuously running consumer is not part of the initial cost baseline. The consumer design must document at-least-once delivery and use a stable event identifier for duplicate handling; do not claim exactly-once delivery across Kinesis and S3.
 
@@ -203,7 +208,7 @@ GitHub Actions should run root-configured unit tests, lint and formatting checks
 | 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Implemented as local PySpark DataFrames; AWS job/output publication pending |
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, logs and failure alarms implemented locally; AWS deployment pending |
-| 6 — streaming | Temporary Kinesis demo, replay and cleanup | Planned |
+| 6 - streaming | Temporary Kinesis demo, replay and cleanup | Bounded producer and event envelope implemented locally; consumer, S3 sink, stream lifecycle and AWS verification pending |
 | 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Planned; no GitHub Actions workflow configured |
 
 ## Initial risk register
