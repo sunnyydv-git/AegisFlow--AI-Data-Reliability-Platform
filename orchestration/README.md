@@ -7,24 +7,32 @@ only selected transient Glue service errors with bounded exponential backoff,
 and returns the Glue job name/run ID on success. Invalid input and exhausted or
 permanent job failures are terminal failures.
 
-The Glue job must accept `--manifest-uri` and `--batch-id`, verify the manifest
-and its checksums, run Silver validation/publication, and fail the job when
-publication or metric reconciliation fails. The current repository has no Glue
-job script or S3 Silver publisher, so this workflow is not runnable until those
-components exist and have been deployed. The workflow does not claim to validate
-the contents of the manifest itself; that belongs in the job before reading the
-listed files.
+The Glue job accepts `--MANIFEST_URI` and `--BATCH_ID`, validates the manifest
+and each input object's size and SHA-256 metadata, runs Silver validation, writes
+attempt-scoped Silver/quarantine Parquet, reconciles quality counts, commits the
+Glue job, then publishes a completion manifest last. Its script is
+`../processing/glue/silver_batch_job.py`; its transformation library is
+packaged with `../scripts/package_glue_job.py`. AWS deployment and runtime
+verification remain pending.
 
 ## Deployment package
 
+`../infrastructure/glue-silver-job.yaml` creates an on-demand Glue 5.1 job and
+expects an existing role, code artifact bucket, and output bucket.
 `../infrastructure/orchestration-monitoring.yaml` creates the state machine, an
-execution role, a seven-day CloudWatch Logs group, and an alarm for failed
-executions. Upload `state-machine.asl.json` to the deployment artifact bucket,
-create the Glue job with the expected arguments, then deploy the stack with the
-definition bucket/key and Glue job name. Use an existing Glue execution role
-that can read the manifest and Bronze objects and write only its dedicated
-Silver/quarantine prefixes. This repository does not create that data role,
-Glue job, bucket, or catalog.
+execution role, a seven-day CloudWatch Logs group, and failure/timeout alarms.
+First upload the driver and library ZIP, deploy the Glue job stack, then upload
+`state-machine.asl.json` and deploy the orchestration stack with the same Glue
+job name. The Glue role must read the Bronze manifest/objects and write the
+dedicated curated prefix; it must also have Glue and CloudWatch job logging
+permissions. No data bucket, role, or catalog tables are created here.
+
+The Glue job writes each attempt under `attempts/batch_id=<id>/run_id=<id>/` and
+publishes `_manifests/batch_id=<id>.json` only after all six datasets pass
+metric reconciliation and output writes finish. The marker points to the
+current successful attempt; failed/orphan attempt objects need a retention or
+cleanup policy. Glue Catalog table registration remains a separate step before
+the Gold Athena views can query these outputs.
 
 Example input:
 

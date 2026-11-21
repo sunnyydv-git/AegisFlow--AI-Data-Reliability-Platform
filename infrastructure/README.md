@@ -1,11 +1,14 @@
 # Infrastructure
 
-`orchestration-monitoring.yaml` defines the Step Functions state machine, its
-CloudWatch execution log group, and failed/timed-out execution alarms. It
-expects a pre-existing S3 bucket containing the ASL JSON and a pre-existing
-Glue job named by the `GlueJobName` parameter. It does not create S3 data
-storage, the Glue job or its data-access role, Glue Catalog tables, or an SNS
-notification destination.
+`glue-silver-job.yaml` defines the on-demand Glue 5.1 job. It expects an
+existing Glue execution role, an artifact bucket containing
+`processing/glue/silver_batch_job.py` and the `--extra-py-files` ZIP, and an
+existing output bucket. `orchestration-monitoring.yaml` defines the Step
+Functions state machine, its CloudWatch execution log group, and failed/timed
+out execution alarms. It expects an existing artifact bucket containing the
+ASL JSON and the Glue job created by the first stack.
 
-The template is a reviewed deployment artifact only. AWS account operations are
-owned by the human developer; no stack has been deployed from this repository.
+Neither template creates Bronze/curated buckets, the Glue data-access role, Glue
+Catalog tables, or an SNS notification destination. The CloudFormation files
+are deployment artifacts only. AWS account operations are owned by the human
+developer; no stack has been deployed from this repository.

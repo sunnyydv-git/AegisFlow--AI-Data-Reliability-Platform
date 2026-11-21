@@ -1,0 +1,57 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: On-demand Glue 5.1 job for manifested AegisFlow Silver processing.
+
+Parameters:
+  JobName:
+    Type: String
+    Default: aegisflow-silver-batch-dev
+    AllowedPattern: '[A-Za-z0-9_-]+'
+  JobRoleArn:
+    Type: String
+    Description: Existing Glue execution role scoped to Bronze reads, curated writes, and job logs.
+  ScriptBucket:
+    Type: String
+    Description: Existing artifact bucket containing silver_batch_job.py.
+  ScriptKey:
+    Type: String
+    Description: S3 key of processing/glue/silver_batch_job.py.
+  SilverLibraryS3Uri:
+    Type: String
+    Description: S3 URI for the ZIP created by scripts/package_glue_job.py.
+  OutputBucket:
+    Type: String
+    Description: Existing bucket for Silver, quarantine, and completion manifests.
+  OutputPrefix:
+    Type: String
+    Default: aegisflow/curated
+
+Resources:
+  SilverBatchJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Ref JobName
+      Role: !Ref JobRoleArn
+      GlueVersion: '5.1'
+      Command:
+        Name: glueetl
+        ScriptLocation: !Sub 's3://${ScriptBucket}/${ScriptKey}'
+        PythonVersion: '3'
+      DefaultArguments:
+        '--job-language': python
+        '--enable-metrics': 'true'
+        '--enable-continuous-cloudwatch-log': 'true'
+        '--enable-job-insights': 'true'
+        '--extra-py-files': !Ref SilverLibraryS3Uri
+        '--OUTPUT_BUCKET': !Ref OutputBucket
+        '--OUTPUT_PREFIX': !Ref OutputPrefix
+      ExecutionProperty:
+        MaxConcurrentRuns: 1
+      MaxRetries: 0
+      NumberOfWorkers: 2
+      Timeout: 120
+      WorkerType: G.1X
+
+Outputs:
+  GlueJobName:
+    Value: !Ref SilverBatchJob
+    Description: Pass this name to the orchestration-monitoring stack.

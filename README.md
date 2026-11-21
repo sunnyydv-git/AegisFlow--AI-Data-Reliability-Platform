@@ -14,7 +14,7 @@ The root pytest configuration targets the generator and platform tests. Run it f
 
 Local Parquet batch staging and an optional S3 uploader are implemented in [`ingestion/batch/`](ingestion/batch/). Their tests use temporary files and a fake S3 client. AWS upload has not been run or deployed; see [`ingestion/README.md`](ingestion/README.md) for commands and the human-operated AWS handoff.
 
-PySpark Silver transformations and quarantine rules for all six datasets are implemented in [`processing/silver/`](processing/silver/) and locally tested with PySpark 3.5. AWS Glue execution and persistent Silver output are still pending; see [`processing/README.md`](processing/README.md).
+PySpark Silver transformations, a Glue driver, and attempt-scoped Silver/quarantine S3 publication are implemented in [`processing/`](processing/). Glue execution and output verification remain pending; see [`processing/README.md`](processing/README.md).
 
 Initial Athena Gold view definitions for daily transactions, merchant activity, login security, and fraud signal trends are in [`sql/gold/`](sql/gold/). They assume Silver tables are registered in `aegisflow_silver`; no Athena database, tables, or views have been deployed.
 
@@ -48,7 +48,7 @@ Risk Analytics
 ML/AI
 ```
 
-This is a conceptual direction only. The AWS components and data flow shown above are **not implemented yet**.
+This diagram is conceptual: local processing code and AWS deployment templates exist, but no AWS resources have been deployed and the end-to-end AWS data flow has not been verified.
 
 ## Repository areas
 

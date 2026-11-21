@@ -1,0 +1,267 @@
+"""AWS Glue driver for manifested Bronze-to-Silver batch publication."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import PurePosixPath
+from typing import Any
+from urllib.parse import urlsplit
+
+import boto3
+
+from processing.silver import transform_batch
+
+_BATCH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_DATASETS = frozenset(
+    {"customers", "merchants", "devices", "transactions", "login_events", "fraud_signals"}
+)
+
+
+@dataclass(frozen=True)
+class InputBatch:
+    batch_id: str
+    manifest_uri: str
+    bronze_prefix: str
+    files: dict[str, tuple[str, ...]]
+
+
+def _parse_s3_uri(uri: str) -> tuple[str, str]:
+    parsed = urlsplit(uri)
+    if parsed.scheme != "s3" or not parsed.netloc or not parsed.path.startswith("/"):
+        raise ValueError("S3 URI must have the form s3://bucket/key")
+    if parsed.query or parsed.fragment:
+        raise ValueError("S3 URI must not include a query string or fragment")
+    key = parsed.path.lstrip("/")
+    if not key or "\\" in key or any(part in {".", ".."} for part in key.split("/")):
+        raise ValueError("S3 URI key must be non-empty and contain no dot segments")
+    return parsed.netloc, key
+
+
+def _read_and_validate_manifest(
+    s3: Any, manifest_uri: str, expected_batch_id: str
+) -> InputBatch:
+    if not _BATCH_ID.fullmatch(expected_batch_id):
+        raise ValueError("batch_id must be 1-128 safe ASCII letters, digits, '.', '_' or '-'")
+    bucket, marker_key = _parse_s3_uri(manifest_uri)
+    marker_suffix = f"_manifests/batch_id={expected_batch_id}.json"
+    if marker_key != marker_suffix and not marker_key.endswith(f"/{marker_suffix}"):
+        raise ValueError("manifest URI must point to the completion marker for this batch_id")
+    bronze_prefix = marker_key[: -len(marker_suffix)].rstrip("/")
+
+    response = s3.get_object(Bucket=bucket, Key=marker_key)
+    try:
+        manifest = json.loads(response["Body"].read().decode("utf-8"))
+    finally:
+        response["Body"].close()
+    if not isinstance(manifest, dict) or manifest.get("version") != 1:
+        raise ValueError("unsupported or malformed Bronze manifest")
+    if manifest.get("batch_id") != expected_batch_id:
+        raise ValueError("manifest batch_id does not match the workflow input")
+    if not isinstance(manifest.get("files"), list) or not manifest["files"]:
+        raise ValueError("Bronze manifest must contain at least one file")
+
+    grouped: dict[str, list[str]] = {}
+    seen_keys: set[str] = set()
+    for entry in manifest["files"]:
+        if not isinstance(entry, dict):
+            raise ValueError("manifest file entries must be objects")
+        dataset = entry.get("dataset")
+        relative_key = entry.get("bronze_key")
+        size_bytes = entry.get("size_bytes")
+        sha256 = entry.get("sha256")
+        if dataset not in _DATASETS:
+            raise ValueError(f"unsupported dataset in manifest: {dataset!r}")
+        if (
+            not isinstance(relative_key, str)
+            or not relative_key
+            or "\\" in relative_key
+            or PurePosixPath(relative_key).is_absolute()
+            or any(part in {".", ".."} for part in relative_key.split("/"))
+            or not relative_key.startswith(f"source={dataset}/")
+        ):
+            raise ValueError(f"invalid Bronze key for dataset {dataset!r}")
+        if relative_key in seen_keys:
+            raise ValueError(f"duplicate Bronze key in manifest: {relative_key}")
+        if isinstance(size_bytes, bool) or not isinstance(size_bytes, int) or size_bytes < 0:
+            raise ValueError(f"invalid size_bytes for {relative_key}")
+        if not isinstance(sha256, str) or not _SHA256.fullmatch(sha256):
+            raise ValueError(f"invalid SHA-256 value for {relative_key}")
+
+        seen_keys.add(relative_key)
+        object_key = f"{bronze_prefix}/{relative_key}" if bronze_prefix else relative_key
+        head = s3.head_object(Bucket=bucket, Key=object_key)
+        metadata = {str(k).lower(): v for k, v in head.get("Metadata", {}).items()}
+        if head.get("ContentLength") != size_bytes or metadata.get("sha256") != sha256:
+            raise ValueError(f"Bronze object does not match its manifest: s3://{bucket}/{object_key}")
+        grouped.setdefault(dataset, []).append(f"s3://{bucket}/{object_key}")
+
+    return InputBatch(
+        batch_id=expected_batch_id,
+        manifest_uri=manifest_uri,
+        bronze_prefix=bronze_prefix,
+        files={name: tuple(sorted(paths)) for name, paths in grouped.items()},
+    )
+
+
+def _validate_output_prefix(output_prefix: str, bronze_prefix: str, same_bucket: bool) -> str:
+    if not output_prefix or output_prefix.startswith("/") or "\\" in output_prefix:
+        raise ValueError("output_prefix must be a non-empty relative S3 key prefix")
+    parts = output_prefix.strip("/").split("/")
+    if not output_prefix.strip("/") or any(part in {".", ".."} for part in parts):
+        raise ValueError("output_prefix must not contain dot segments")
+    normalized = "/".join(parts)
+    if same_bucket and bronze_prefix and (
+        normalized == bronze_prefix
+        or normalized.startswith(f"{bronze_prefix}/")
+        or bronze_prefix.startswith(f"{normalized}/")
+    ):
+        raise ValueError("output_prefix must not overlap the Bronze input prefix")
+    return normalized
+
+
+def _write_frame(frame: Any, uri: str) -> None:
+    frame.write.mode("errorifexists").parquet(uri)
+
+
+def _read_dataset(spark: Any, dataset: str, uris: tuple[str, ...]) -> Any:
+    frame = spark.read.parquet(*uris)
+    # The generator stores year/month in Hive paths for these two facts, not
+    # in their Arrow file schemas. Spark can infer them from explicit S3 paths.
+    if dataset in {"transactions", "login_events"}:
+        partition_columns = [name for name in ("year", "month") if name in frame.columns]
+        if partition_columns:
+            frame = frame.drop(*partition_columns)
+    return frame
+
+
+def run_job(
+    *,
+    spark: Any,
+    s3: Any,
+    batch_id: str,
+    manifest_uri: str,
+    output_bucket: str,
+    output_prefix: str,
+    job_name: str,
+    job_run_id: str,
+    event_start: str | None = None,
+    event_end: str | None = None,
+    commit_job: Any | None = None,
+) -> dict[str, Any]:
+    """Validate a manifest, publish attempt outputs, then write the marker last."""
+    if not output_bucket.strip():
+        raise ValueError("output_bucket must be non-empty")
+    if not _BATCH_ID.fullmatch(job_run_id):
+        raise ValueError("job_run_id must be a safe path component")
+    started_at = datetime.now(timezone.utc)
+    batch = _read_and_validate_manifest(s3, manifest_uri, batch_id)
+    from pyspark.storagelevel import StorageLevel
+
+    output_prefix = _validate_output_prefix(
+        output_prefix, batch.bronze_prefix, output_bucket == _parse_s3_uri(manifest_uri)[0]
+    )
+    input_frames = {
+        dataset: _read_dataset(spark, dataset, uris)
+        for dataset, uris in batch.files.items()
+    }
+    results = transform_batch(
+        input_frames,
+        batch.batch_id,
+        event_start=event_start,
+        event_end=event_end,
+    )
+
+    attempt_root = (
+        f"s3://{output_bucket}/{output_prefix}/attempts/"
+        f"batch_id={batch_id}/run_id={job_run_id}"
+    )
+    quality: dict[str, dict[str, Any]] = {}
+    output_uris: dict[str, dict[str, str]] = {}
+    cached: list[Any] = []
+    try:
+        for result in results.values():
+            result._labeled.persist(StorageLevel.MEMORY_AND_DISK)
+            cached.append(result._labeled)
+
+        for dataset, result in results.items():
+            metrics = result.metrics()
+            if metrics["input_rows"] != metrics["accepted_rows"] + metrics["quarantined_rows"]:
+                raise RuntimeError(f"quality metrics do not reconcile for dataset {dataset}")
+            silver_uri = f"{attempt_root}/silver/dataset={dataset}"
+            quarantine_uri = f"{attempt_root}/quarantine/dataset={dataset}"
+            _write_frame(result.silver, silver_uri)
+            _write_frame(result.quarantine, quarantine_uri)
+            quality[dataset] = metrics
+            output_uris[dataset] = {
+                "silver_uri": silver_uri,
+                "quarantine_uri": quarantine_uri,
+            }
+    finally:
+        for frame in cached:
+            frame.unpersist()
+
+    if commit_job is not None:
+        commit_job()
+
+    completed_at = datetime.now(timezone.utc)
+    marker = {
+        "version": 1,
+        "status": "SUCCEEDED",
+        "batch_id": batch_id,
+        "bronze_manifest_uri": manifest_uri,
+        "glue_job_name": job_name,
+        "glue_job_run_id": job_run_id,
+        "started_at_utc": started_at.isoformat().replace("+00:00", "Z"),
+        "completed_at_utc": completed_at.isoformat().replace("+00:00", "Z"),
+        "outputs": output_uris,
+        "quality": quality,
+    }
+    body = (json.dumps(marker, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+    marker_key = f"{output_prefix}/_manifests/batch_id={batch_id}.json"
+    s3.put_object(
+        Bucket=output_bucket,
+        Key=marker_key,
+        Body=body,
+        ContentType="application/json",
+        Metadata={"sha256": hashlib.sha256(body).hexdigest()},
+    )
+    return marker
+
+
+def main() -> None:
+    from awsglue.context import GlueContext
+    from awsglue.job import Job
+    from awsglue.utils import getResolvedOptions
+    from pyspark.context import SparkContext
+
+    args = getResolvedOptions(
+        sys.argv,
+        ["JOB_NAME", "JOB_RUN_ID", "MANIFEST_URI", "BATCH_ID", "OUTPUT_BUCKET", "OUTPUT_PREFIX"],
+    )
+    glue_context = GlueContext(SparkContext.getOrCreate())
+    job = Job(glue_context)
+    job.init(args["JOB_NAME"], args)
+    s3 = boto3.client("s3")
+
+    result = run_job(
+        spark=glue_context.spark_session,
+        s3=s3,
+        batch_id=args["BATCH_ID"],
+        manifest_uri=args["MANIFEST_URI"],
+        output_bucket=args["OUTPUT_BUCKET"],
+        output_prefix=args["OUTPUT_PREFIX"],
+        job_name=args["JOB_NAME"],
+        job_run_id=args["JOB_RUN_ID"],
+        commit_job=job.commit,
+    )
+    print(json.dumps({"batch_id": result["batch_id"], "quality": result["quality"]}, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

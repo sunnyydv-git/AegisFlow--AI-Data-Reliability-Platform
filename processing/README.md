@@ -2,7 +2,7 @@
 
 ## Status
 
-Six PySpark Silver transformations and record-level quality reporting are implemented and locally tested with PySpark 3.5.9. AWS Glue execution and S3 Silver/quarantine publication are not implemented or verified. Initial Gold Athena view definitions are in `../sql/gold/` but have not been deployed.
+Six PySpark Silver transformations, an AWS Glue driver, attempt-scoped S3 Silver/quarantine publication, and a completion manifest with quality metrics are implemented locally. AWS Glue execution remains unverified. Initial Gold Athena view definitions are in `../sql/gold/` but have not been deployed.
 
 ## Purpose and inputs
 
@@ -22,7 +22,7 @@ Each result has:
 
 Business fraud signals are not a rejection condition. A signal referencing a rejected transaction is quarantined as an unresolved reference. Duplicate losers remain available for investigation; transaction amounts are never summed or reconciled during deduplication.
 
-The accepted dimensions are used as Spark broadcast lookup relations for referential and temporal validation. `transform_batch()` returns lazy DataFrames; the caller controls when and where to materialize them. Reprocessing and publication markers are handled by the ingestion/output layer, not by this transformation function.
+The accepted dimensions are used as Spark broadcast lookup relations for referential and temporal validation. `transform_batch()` returns lazy DataFrames; the caller controls when and where to materialize them. `processing/glue/silver_batch_job.py` reads a versioned S3 Bronze manifest, verifies object size and SHA-256 metadata, persists outputs beneath a unique Glue run ID, checks count reconciliation, and writes a batch completion marker last. Replaying a batch publishes a new attempt and then updates the marker to that attempt; it does not delete the prior attempt.
 
 Stable reason codes include `REQUIRED_CUSTOMER_ID`, `INVALID_TRANSACTION_TIMESTAMP`, `TRANSACTION_TIMESTAMP_AT_OR_AFTER_WINDOW_END`, `INVALID_AMOUNT`, `DUPLICATE_KEY`, `UNKNOWN_DEVICE_ID`, and `UNKNOWN_TRANSACTION_ID`. The implementation applies dataset-specific codes for nulls, domains, date parsing, references, and temporal relationships.
 
@@ -58,7 +58,7 @@ datasets = {
 }
 ```
 
-That snippet shows reading inputs only. Call `transform_batch(datasets, manifest.batch_id, event_start="2026-01-01", event_end="2026-09-01")`; datasets absent from the manifest are filled with typed empty DataFrames. It may use the manifest's `bronze_key` values with `s3://<bucket>/<prefix>/` instead of local paths. Persisting outputs and writing a Silver completion marker is the next implementation step.
+That snippet shows reading inputs only. Call `transform_batch(datasets, manifest.batch_id, event_start="2026-01-01", event_end="2026-09-01")`; datasets absent from the manifest are filled with typed empty DataFrames. It may use the manifest's `bronze_key` values with `s3://<bucket>/<prefix>/` instead of local paths. The Glue driver implements the S3 output publication path.
 
 ## Tests
 
@@ -70,7 +70,7 @@ On this Windows development machine Spark prints a warning that Hadoop `winutils
 
 The implementation uses Spark 3.5 APIs (`try_to_timestamp`, higher-order array filtering). AWS currently lists Glue 5.1 with Spark 3.5.6 and Python 3.11; Glue 6.0 uses Spark 4.1.1. Use Glue 5.1 for the initial compatibility target unless the project deliberately upgrades and revalidates on Spark 4.x. See [AWS Glue version compatibility](https://docs.aws.amazon.com/glue/latest/dg/add-job.html).
 
-No job script/driver or S3 output writer is included yet, so create no Glue job until those are added. Proposed first low-cost job configuration for the next milestone:
+The job artifacts are ready for a human-operated AWS deployment. Build and upload the Spark library, upload the driver, then deploy `../infrastructure/glue-silver-job.yaml` with an existing least-privilege Glue role. The template's initial configuration is:
 
 | Setting | Proposed value |
 |---|---|
@@ -79,10 +79,12 @@ No job script/driver or S3 output writer is included yet, so create no Glue job 
 | Glue version | `5.1` (Spark 3.5.6, Python 3.11) |
 | Worker type / count | `G.1X`, 2 workers initially; tune only from measured runs |
 | Execution | On demand; no continuous streaming worker |
-| Script location | `<existing-bucket>/aegisflow/scripts/silver_job.py` (future artifact) |
+| Script location | `<existing-bucket>/aegisflow/scripts/silver_batch_job.py` |
 | Input | An existing Bronze completion manifest and the manifest's Parquet keys |
-| Output | Separate Silver and quarantine prefixes; write batch marker last |
-| Parameters | Batch ID, manifest URI, Silver prefix, quarantine prefix, event-window bounds |
-| Role permissions | `s3:GetObject` for Bronze/manifest, `s3:PutObject` for Silver/quarantine/marker, Glue/CloudWatch logging; no delete permission unless overwrite-based publication is deliberately selected |
+| Output | Unique attempt prefix under `attempts/`; publish output/quality marker last |
+| Parameters | `MANIFEST_URI` and `BATCH_ID` from Step Functions; output bucket/prefix in Glue job defaults |
+| Role permissions | `s3:GetObject` for Bronze/manifest, `s3:PutObject` for attempt outputs/marker, `s3:ListBucket` scoped to the relevant prefixes, Glue/CloudWatch logging; validate whether the selected S3 commit protocol needs `s3:DeleteObject` scoped only to attempt output cleanup |
 
-Start only after the writer/driver exists. Validate accepted/rejected row counts and reason codes against the local fixture, inspect S3 keys and metadata, query sample Parquet with Athena only in a later milestone, then stop the job. Glue is billed while running; use the smallest short-lived job and check AWS Budgets/Cost Explorer. Do not create a NAT gateway for this S3-only path. Cleanup should delete only the dedicated demonstration prefixes after confirming no workflow consumes them.
+Package the library with `python scripts/package_glue_job.py --output dist/aegisflow_silver_lib.zip`; upload that ZIP and `processing/glue/silver_batch_job.py` to the existing artifact bucket. Deploy the Glue job stack with `JobRoleArn`, artifact locations, `SilverLibraryS3Uri`, `OutputBucket`, and `OutputPrefix`. Then deploy the Step Functions stack with the same job name. The batch marker is the pointer to the current successful run; consumers must not read unmarked attempts. Glue Catalog table/partition registration is not included, so the Gold Athena views remain unavailable until the current Silver outputs are registered.
+
+After deployment, validate accepted/rejected row counts and reason codes against the local fixtures, inspect S3 keys and metadata, verify that a failed attempt does not publish a completion marker, and query sample Parquet with Athena only after Catalog registration. Glue is billed while running; use the configured two-worker on-demand job and check AWS Budgets/Cost Explorer. Do not create a NAT gateway for this S3-only path. Cleanup should delete only the dedicated demonstration prefixes after confirming no workflow consumes them.

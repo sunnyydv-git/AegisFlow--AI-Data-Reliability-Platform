@@ -46,9 +46,12 @@ def _targets(state: dict[str, Any]) -> list[str]:
 
 def validate() -> None:
     definition_path = ROOT / "orchestration/state-machine.asl.json"
-    template_path = ROOT / "infrastructure/orchestration-monitoring.yaml"
+    template_paths = sorted((ROOT / "infrastructure").glob("*.yaml"))
     definition = json.loads(definition_path.read_text(encoding="utf-8"))
-    template = yaml.load(template_path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
+    templates = {
+        path.name: yaml.load(path.read_text(encoding="utf-8"), Loader=CloudFormationLoader)
+        for path in template_paths
+    }
 
     states = definition["States"]
     if definition.get("StartAt") not in states:
@@ -58,10 +61,13 @@ def validate() -> None:
         if missing:
             raise ValueError(f"state {name} targets undefined states: {sorted(missing)}")
 
-    resources = template.get("Resources", {})
-    if "BatchStateMachine" not in resources or "FailedExecutionAlarm" not in resources:
+    workflow_resources = templates["orchestration-monitoring.yaml"].get("Resources", {})
+    glue_resources = templates["glue-silver-job.yaml"].get("Resources", {})
+    if "BatchStateMachine" not in workflow_resources or "FailedExecutionAlarm" not in workflow_resources:
         raise ValueError("CloudFormation template is missing workflow monitoring resources")
-    substitutions = resources["BatchStateMachine"]["Properties"].get(
+    if "SilverBatchJob" not in glue_resources:
+        raise ValueError("Glue CloudFormation template is missing SilverBatchJob")
+    substitutions = workflow_resources["BatchStateMachine"]["Properties"].get(
         "DefinitionSubstitutions", {}
     )
     placeholders = set(re.findall(r"\$\{([^}]+)\}", definition_path.read_text(encoding="utf-8")))

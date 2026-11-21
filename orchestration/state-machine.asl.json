@@ -25,8 +25,8 @@
       "Parameters": {
         "JobName": "${GlueJobName}",
         "Arguments": {
-          "--manifest-uri.$": "$.manifest_uri",
-          "--batch-id.$": "$.batch_id"
+          "--MANIFEST_URI.$": "$.manifest_uri",
+          "--BATCH_ID.$": "$.batch_id"
         }
       },
       "ResultPath": "$.glue_run",

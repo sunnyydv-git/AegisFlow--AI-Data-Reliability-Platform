@@ -1,6 +1,6 @@
 # AegisFlow Design Baseline
 
-**Status:** Architecture and AWS behavior remain unverified. Local batch ingestion, PySpark Silver transformations, and initial Athena Gold view SQL are implemented; AWS execution and publication are pending.
+**Status:** Architecture and AWS behavior remain unverified. Local batch ingestion, PySpark Silver transformations, Glue publication driver, orchestration artifacts, and initial Athena Gold view SQL are implemented; AWS execution and publication are pending.
 
 ## Charter and requirements summary
 
@@ -122,9 +122,9 @@ stateDiagram-v2
 it validates required input fields, starts the named Glue job with `.sync`,
 retries selected transient errors, and returns terminal success/failure. The
 CloudFormation artifact also configures execution logs and failure/timeout
-alarms. EventBridge scheduling remains deferred until the Glue job and
-idempotent publication behavior exist. AWS deployment and runtime verification
-are pending. Lambda remains optional for small event tasks only.
+alarms. EventBridge scheduling remains deferred until the Glue job's
+idempotent publication behavior is verified in AWS. AWS deployment and runtime
+verification are pending. Lambda remains optional for small event tasks only.
 
 ## Security boundary proposal
 
@@ -209,7 +209,7 @@ work.
 | 0 — audit | Actual repository, generator, data and Git state; test baseline | Audit documented; generator untouched |
 | 1 — foundation | Requirements/contracts, root test discovery, style/logging/config decisions | Root test discovery and contracts documented |
 | 2 — batch/Bronze | Local batch manifest and S3 adapter with handoff | Implemented and locally tested; AWS pending |
-| 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Implemented as local PySpark DataFrames; AWS job/output publication pending |
+| 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Transformations, Glue driver, and marker-last S3 publication implemented locally; AWS execution/catalog registration pending |
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, logs and failure alarms implemented locally; AWS deployment pending |
 | 6 - streaming | Temporary Kinesis demo, replay and cleanup | Bounded producer and event envelope implemented locally; consumer, S3 sink, stream lifecycle and AWS verification pending |
