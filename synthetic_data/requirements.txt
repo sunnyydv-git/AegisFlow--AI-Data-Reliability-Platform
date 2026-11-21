@@ -1,0 +1,16 @@
+# AegisFlow synthetic data generator.
+#
+# Lower bounds are the versions this was developed and validated against.
+# Upper bounds guard the next major release of each library, since pandas and
+# pyarrow have both changed default dtype and timestamp-resolution behaviour
+# across majors -- which this generator depends on for date32 and timestamp
+# column types.
+
+pandas>=2.2,<3.0
+numpy>=2.0,<3.0
+pyarrow>=16.0,<23.0
+PyYAML>=6.0,<7.0
+Faker>=25.0,<41.0
+
+# Testing only.
+pytest>=8.0,<10.0

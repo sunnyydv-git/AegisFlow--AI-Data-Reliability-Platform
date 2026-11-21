@@ -1,0 +1,11 @@
+[project]
+name = "aegisflow"
+version = "0.1.0"
+description = "Repository structure for the AegisFlow data engineering platform"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["synthetic_data/tests"]
+pythonpath = ["synthetic_data"]
+
+\n

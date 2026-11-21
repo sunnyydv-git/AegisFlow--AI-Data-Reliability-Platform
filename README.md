@@ -1,1 +1,50 @@
-# AegisFlow-
+# AegisFlow
+
+AegisFlow is a production-oriented data engineering project for a global payments fraud and risk intelligence platform.
+
+## Current state
+
+Synthetic data generation is already implemented in [`synthetic_data/`](synthetic_data/). It was integrated from the existing sibling copy while preserving that original copy and all of its generated data. The generator source, test suite, and declared dependencies are included; generated datasets remain outside version control.
+
+To install its dependencies and run the small development configuration or tests, follow the quick-start commands in [`synthetic_data/README.md`](synthetic_data/README.md) from the repository root.
+
+The Phase 0 inspection and evidence-based design baseline are in [`docs/phase-0-repository-audit.md`](docs/phase-0-repository-audit.md), [`docs/architecture/design-baseline.md`](docs/architecture/design-baseline.md), and [`docs/data-model/data-dictionary.md`](docs/data-model/data-dictionary.md). Platform components described there are proposed; no AWS services are deployed.
+
+The root pytest configuration now targets the existing generator suite. Run it from the repository root with `python -m pytest -q`. Proposed Silver typing, validation, deduplication, and lineage rules are documented in [`docs/data-model/source-to-silver-contracts.md`](docs/data-model/source-to-silver-contracts.md); transformation code is not implemented yet.
+
+## Intended future architecture
+
+```text
+Synthetic Data
+      ↓
+Batch / Streaming
+      ↓
+S3
+      ↓
+Glue / PySpark
+      ↓
+Data Quality
+      ↓
+Silver
+      ↓
+Glue Data Catalog
+      ↓
+Athena
+      ↓
+Gold
+      ↓
+Risk Analytics
+      ↓
+ML/AI
+```
+
+This is a conceptual direction only. The AWS components and data flow shown above are **not implemented yet**.
+
+## Repository areas
+
+- `synthetic_data/`: existing synthetic data generator, configuration, tests, documentation, and dependencies.
+- `data/`: generated datasets; only tiny samples belong in Git under `data/sample/`.
+- `ingestion/`, `processing/`, `data_quality/`, `sql/`, `orchestration/`, `infrastructure/`, and `monitoring/`: reserved for future platform work.
+- `docs/`: architecture, data model, and decision records.
+- `scripts/`: developer and operational utilities.
+- `tests/`: repository-level tests.

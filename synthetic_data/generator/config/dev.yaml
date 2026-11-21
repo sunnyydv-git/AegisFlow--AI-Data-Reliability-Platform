@@ -1,0 +1,40 @@
+# Development configuration -- the 20-transaction milestone.
+#
+# Small enough to read every row by eye, which is the only reliable way to catch
+# a broken relationship or a nonsense timestamp. Data-quality rates are raised
+# far above production levels because at 20 rows a 0.3% null rate would inject
+# nothing at all and the injector would appear to work when it does not.
+
+dataset:
+  customers: 8
+  merchants: 6
+  devices: 12
+  transactions: 20
+  login_events: 30
+
+fraud:
+  fraud_rate: 0.15         # inflated so scenarios actually appear at this size
+
+data_quality:
+  enabled: true
+  duplicate_rate: 0.05
+  null_rate: 0.05
+  invalid_rate: 0.05
+  orphan_rate: 0.05
+  late_event_rate: 0.05
+
+time:
+  start: "2026-01-01"
+  end: "2026-03-01"
+
+output:
+  format: "both"           # CSV too, so the output is readable in a terminal
+  directory: "../data/dev"
+  partitioned: true
+
+runtime:
+  chunk_size: 1000
+  validate: true
+  progress: true
+
+seed: 42

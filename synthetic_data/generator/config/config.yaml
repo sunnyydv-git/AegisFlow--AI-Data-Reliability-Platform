@@ -1,0 +1,53 @@
+# AegisFlow synthetic data generator -- default configuration.
+#
+# Every value here can be overridden on the command line; see `--help`.
+# Row counts are targets, not hard guarantees: the fraud scenario engine and the
+# duplicate injector both add rows, so the final transaction count lands slightly
+# above `dataset.transactions`. The run summary reports the exact figures.
+
+dataset:
+  customers: 1000
+  merchants: 200
+  devices: 1500        # target total; must be >= customers (everyone needs one)
+  transactions: 10000
+  login_events: 20000
+
+fraud:
+  # Share of transactions that belong to an injected fraud scenario.
+  # This is business fraud -- valid, well-formed records describing bad behaviour.
+  fraud_rate: 0.01
+
+  # Relative frequency of each scenario. Normalised automatically.
+  scenario_weights:
+    CARD_TESTING: 0.30
+    ACCOUNT_TAKEOVER: 0.20
+    IMPOSSIBLE_TRAVEL: 0.15
+    SPENDING_SPIKE: 0.20
+    MERCHANT_ANOMALY: 0.15
+
+data_quality:
+  # Deliberate defects for the downstream pipeline to detect and quarantine.
+  # These are NOT fraud: a null customer_id is a broken record, not a criminal.
+  enabled: true
+  duplicate_rate: 0.002    # re-emitted rows sharing a transaction_id
+  null_rate: 0.003         # missing values in columns that should be populated
+  invalid_rate: 0.001      # negative/zero amounts, bad currency, bad country
+  orphan_rate: 0.001       # foreign keys pointing at entities that do not exist
+  late_event_rate: 0.002   # out-of-order arrivals and malformed/future timestamps
+
+time:
+  start: "2026-01-01"
+  end: "2026-09-01"
+
+output:
+  format: "parquet"        # parquet | csv | both
+  directory: "../data"
+  partitioned: true        # Hive year=/month= layout for facts
+
+runtime:
+  chunk_size: 500000       # rows generated and written per batch
+  validate: true
+  validation_sample: 1000000
+  progress: true
+
+seed: 42

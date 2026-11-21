@@ -1,0 +1,44 @@
+# Generated data: retain only explicitly tracked tiny samples.
+data/*
+!data/sample/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*
+secrets*
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+env/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and build artifacts
+*.log
+build/
+dist/
+*.egg-info/
+
+# Large files
+*.parquet
+*.csv
+*.zip
+*.gz
+
+# Allow explicitly curated tiny sample files.
+!data/sample/**
