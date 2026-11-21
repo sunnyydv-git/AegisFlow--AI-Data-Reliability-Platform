@@ -12,6 +12,8 @@ The Phase 0 inspection and evidence-based design baseline are in [`docs/phase-0-
 
 The root pytest configuration now targets the existing generator suite. Run it from the repository root with `python -m pytest -q`. Proposed Silver typing, validation, deduplication, and lineage rules are documented in [`docs/data-model/source-to-silver-contracts.md`](docs/data-model/source-to-silver-contracts.md); transformation code is not implemented yet.
 
+Local Parquet batch staging and an optional S3 uploader are implemented in [`ingestion/batch/`](ingestion/batch/). Their tests use temporary files and a fake S3 client. AWS upload has not been run or deployed; see [`ingestion/README.md`](ingestion/README.md) for commands and the human-operated AWS handoff.
+
 ## Intended future architecture
 
 ```text
