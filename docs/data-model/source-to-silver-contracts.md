@@ -1,6 +1,6 @@
 # Source-to-Silver Contract Decisions
 
-**Status:** Proposed contract baseline; no transformation code implemented. Source field names and defects are confirmed from the generator. These rules make quality behavior deterministic for the first local pipeline milestone.
+**Status:** Implemented locally in `processing/silver/transform.py`; rules are unit-tested with local PySpark. AWS Glue execution and S3 Silver publication remain pending. Source field names and defects are confirmed from the generator.
 
 ## Shared processing envelope
 
@@ -12,10 +12,10 @@ Keep Bronze files unchanged. Add processing metadata in Silver/quarantine output
 | `source_uri` | Local relative path or S3 URI for the original file/object. |
 | `batch_id` | Caller-supplied stable ID; never generated silently by a retry. |
 | `ingested_at` | UTC timestamp assigned at first accepted ingestion and retained on replay. |
-| `source_row_id` | Stable locator derived from source object key plus row ordinal; deterministic within the immutable object. |
+| `source_row_id` | SHA-256 locator derived from source URI, canonical source payload, and rank among byte-identical rows. Identical duplicate instances get stable distinct locator values as a set; their physical ordering is immaterial because their payloads match. |
 | `rejection_reasons` | Quarantine-only array of stable rule codes, sorted consistently; one rejected output row per source row regardless of number of failures. |
 
-`source_uri + source_row_id` identifies lineage. `batch_id` groups a reprocessable unit but does not replace row identity. The exact representation of row ordinal depends on reader support and must be covered by local tests.
+`source_uri + source_row_id` identifies lineage. `batch_id` groups a reprocessable unit but does not replace row identity. When a Spark DataFrame is read from multiple files, lineage uses Spark's `input_file_name()` to keep the file component. Callers should only pass a fixed `source_uris[dataset]` value for a single-file dataset. For exact duplicate rows, there is no semantic distinction between the physical instances; locator ranks distinguish them without relying on partition-dependent Spark row numbers.
 
 ## Canonical type and parsing rules
 

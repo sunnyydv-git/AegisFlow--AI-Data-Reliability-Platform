@@ -14,6 +14,8 @@ The root pytest configuration now targets the existing generator suite. Run it f
 
 Local Parquet batch staging and an optional S3 uploader are implemented in [`ingestion/batch/`](ingestion/batch/). Their tests use temporary files and a fake S3 client. AWS upload has not been run or deployed; see [`ingestion/README.md`](ingestion/README.md) for commands and the human-operated AWS handoff.
 
+PySpark Silver transformations and quarantine rules for all six datasets are implemented in [`processing/silver/`](processing/silver/) and locally tested with PySpark 3.5. AWS Glue execution and persistent Silver output are still pending; see [`processing/README.md`](processing/README.md).
+
 ## Intended future architecture
 
 ```text

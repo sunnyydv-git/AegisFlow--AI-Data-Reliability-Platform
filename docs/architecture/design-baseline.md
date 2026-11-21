@@ -194,9 +194,9 @@ GitHub Actions should run root-configured unit tests, lint and formatting checks
 | Milestone | Deliverable | Status |
 |---|---|---|
 | 0 — audit | Actual repository, generator, data and Git state; test baseline | Audit documented; generator untouched |
-| 1 — foundation | Requirements/contracts, root test discovery, style/logging/config decisions | Proposed |
-| 2 — batch/Bronze | Local batch manifest and S3 adapter with handoff | Planned |
-| 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Planned |
+| 1 — foundation | Requirements/contracts, root test discovery, style/logging/config decisions | Root test discovery and contracts documented |
+| 2 — batch/Bronze | Local batch manifest and S3 adapter with handoff | Implemented and locally tested; AWS pending |
+| 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Implemented as local PySpark DataFrames; AWS job/output publication pending |
 | 4 — Gold/SQL | Risk summaries, Athena SQL and table-format decision | Planned |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | Planned |
 | 6 — streaming | Temporary Kinesis demo, replay and cleanup | Planned |

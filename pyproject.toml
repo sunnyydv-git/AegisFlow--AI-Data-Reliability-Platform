@@ -10,9 +10,10 @@ requires-python = ">=3.10"
 
 [project.optional-dependencies]
 aws = ["boto3>=1.34,<2.0"]
+spark = ["pyspark>=3.5,<4.0"]
 
 [tool.setuptools.packages.find]
-include = ["ingestion*"]
+include = ["ingestion*", "processing*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "synthetic_data/tests"]
