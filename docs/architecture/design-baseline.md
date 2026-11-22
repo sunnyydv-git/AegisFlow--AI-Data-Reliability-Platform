@@ -234,8 +234,10 @@ Iceberg may provide atomic table updates, schema evolution and snapshot/time-tra
 dispatch. It checks Ruff lint and formatting for new platform code, dependency
 consistency, known dependency vulnerabilities, Python/AWS-definition syntax,
 and the repository tests. It has read-only repository permissions and no AWS
-credentials. The workflow does not deploy; AWS OIDC and a separately reviewed
-deployment stage remain future work.
+credentials. The workflow does not deploy. A protected, manually approved
+GitHub OIDC deployment design is documented in
+`docs/runbooks/github-oidc-deployment.md`; account trust setup and a deployment
+workflow remain unimplemented and unverified.
 
 ## Implementation roadmap
 

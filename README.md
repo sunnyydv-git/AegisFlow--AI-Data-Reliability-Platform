@@ -12,6 +12,8 @@ The Phase 0 inspection and evidence-based design baseline are in [`docs/phase-0-
 
 The latest local test results, platform limitations, and remaining hosted-CI/AWS evidence gates are tracked in [`docs/runbooks/final-verification-report.md`](docs/runbooks/final-verification-report.md).
 
+The protected AWS deployment approach, including GitHub OIDC trust and human-reviewed CloudFormation change sets, is documented in [`docs/runbooks/github-oidc-deployment.md`](docs/runbooks/github-oidc-deployment.md). No AWS deployment job or credentials are configured.
+
 The root pytest configuration targets the generator and platform tests. Run it from the repository root with `python -m pytest -q`. Silver typing, validation, deterministic deduplication, and lineage rules are implemented locally in [`processing/silver/`](processing/silver/) and documented in [`docs/data-model/source-to-silver-contracts.md`](docs/data-model/source-to-silver-contracts.md).
 
 Local Parquet batch staging and an optional S3 uploader are implemented in [`ingestion/batch/`](ingestion/batch/). Their tests use temporary files and a fake S3 client. AWS upload has not been run or deployed; see [`ingestion/README.md`](ingestion/README.md) for commands and the human-operated AWS handoff.
