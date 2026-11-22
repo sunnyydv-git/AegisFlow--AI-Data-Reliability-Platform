@@ -1,7 +1,8 @@
 # AegisFlow verification report
 
-**Updated:** 2026-11-22  
-**Code revision:** `58e042c`  
+**Updated:** 2026-11-22
+
+**Code revision tested:** `58e042c`
 **Overall status:** Locally tested; hosted CI and AWS end-to-end verification are
 still outstanding.
 
