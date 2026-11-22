@@ -51,9 +51,11 @@ In the S3 console, upload these files to the existing private artifact bucket:
 3. The provided Glue role must read the Bronze manifest/objects and, for
    streaming runs, the Lambda completion markers and accepted JSONL objects. It
    must write only the selected curated prefix, create/update the required
-   Catalog tables and partitions, and write Glue logs. Scope S3 access to the
-   relevant source/destination prefixes and check the IAM policy against the
-   selected buckets and Catalog resources before starting a job.
+   Catalog tables and partitions, and write Glue logs. Grant `s3:DeleteObject`
+   only on the curated `attempts/*` output prefix for the Glue S3 target commit;
+   do not grant delete access to Bronze data or publication markers. Scope S3
+   access to the relevant prefixes and check the IAM policy against the selected
+   buckets and Catalog resources before starting a job.
 4. Create a stack from `infrastructure/orchestration-monitoring.yaml`. Set
    `GlueJobName` to the Glue stack output and provide `DefinitionBucket` and
    `DefinitionKey`. This creates the Standard Step Functions workflow, a
