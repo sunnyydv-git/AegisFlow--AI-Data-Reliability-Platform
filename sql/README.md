@@ -14,17 +14,27 @@ batch-oriented summaries over accepted Silver records:
 
 ## Catalog assumptions
 
-Create/register the accepted Silver tables as `aegisflow_silver.customers`,
-`merchants`, `devices`, `transactions`, `login_events`, and `fraud_signals`.
-Create the target database with `CREATE DATABASE IF NOT EXISTS aegisflow_gold;`
-before running the scripts in `gold/`. Each script creates its view in
-`aegisflow_gold`. Change the database names in the SQL if the catalog uses
-different names. The source Silver contract provides typed `date`, `timestamp`,
-`decimal(18,2)`, and categorical fields used by these views.
+The Glue job stack creates the `aegisflow_silver` database. The Glue driver
+registers accepted tables (`customers`, `merchants`, `devices`, `transactions`,
+`login_events`, and `fraud_signals`), matching `quarantine_<dataset>` tables,
+and a `batch_publications` JSON table. Curated tables are partitioned by
+`batch_id` and `run_id`; those values come from Catalog partition metadata,
+while the Parquet rows retain the other Silver fields. Create the target
+database with `CREATE DATABASE IF NOT EXISTS aegisflow_gold;` before running the
+scripts in `gold/`. Each script creates its view there. Change database names
+in the SQL if the Catalog uses different names.
 
-The view SQL does not create Glue tables, publish data, or deploy AWS resources.
-It also does not infer fraud truth: signal counts are detector output counts,
-and merchant/customer risk fields are synthetic attributes. Monetary measures
+Every Gold view joins `aegisflow_silver.batch_publications` on both `batch_id` and
+`glue_job_run_id = run_id`, and filters to `SUCCEEDED`. The Glue job registers
+the data partitions before it writes the completion marker last. This marker
+table acts as the publication gate: partitions from failed or interrupted runs
+remain invisible to Gold views, and a replay selects the newest successful run
+for that batch. This gives the views typed `date`, `timestamp`, `decimal(18,2)`,
+and categorical source fields without duplicating batch output.
+
+The view SQL does not publish data or deploy AWS resources. It also does not
+infer fraud truth: signal counts are detector output counts, and
+merchant/customer risk fields are synthetic attributes. Monetary measures
 remain grouped by currency; there is no exchange-rate source.
 
 ## Gold storage decision

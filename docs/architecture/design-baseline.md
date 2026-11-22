@@ -209,7 +209,7 @@ work.
 | 0 — audit | Actual repository, generator, data and Git state; test baseline | Audit documented; generator untouched |
 | 1 — foundation | Requirements/contracts, root test discovery, style/logging/config decisions | Root test discovery and contracts documented |
 | 2 — batch/Bronze | Local batch manifest and S3 adapter with handoff | Implemented and locally tested; AWS pending |
-| 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Transformations, Glue driver, and marker-last S3 publication implemented locally; AWS execution/catalog registration pending |
+| 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Transformations, Glue driver, marker-gated Catalog registration, and S3 publication implemented locally; AWS execution pending |
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, logs and failure alarms implemented locally; AWS deployment pending |
 | 6 - streaming | Temporary Kinesis demo, replay and cleanup | Bounded producer and event envelope implemented locally; consumer, S3 sink, stream lifecycle and AWS verification pending |

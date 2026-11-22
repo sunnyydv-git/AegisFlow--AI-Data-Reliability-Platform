@@ -8,7 +8,7 @@ Parameters:
     AllowedPattern: '[A-Za-z0-9_-]+'
   JobRoleArn:
     Type: String
-    Description: Existing Glue execution role scoped to Bronze reads, curated writes, and job logs.
+    Description: Existing Glue role with Bronze/output S3, Catalog database/table/partition, and job-log permissions.
   ScriptBucket:
     Type: String
     Description: Existing artifact bucket containing silver_batch_job.py.
@@ -24,10 +24,21 @@ Parameters:
   OutputPrefix:
     Type: String
     Default: aegisflow/curated
+  CatalogDatabaseName:
+    Type: String
+    Default: aegisflow_silver
 
 Resources:
+  SilverCatalogDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref CatalogDatabaseName
+
   SilverBatchJob:
     Type: AWS::Glue::Job
+    DependsOn: SilverCatalogDatabase
     Properties:
       Name: !Ref JobName
       Role: !Ref JobRoleArn
@@ -44,6 +55,7 @@ Resources:
         '--extra-py-files': !Ref SilverLibraryS3Uri
         '--OUTPUT_BUCKET': !Ref OutputBucket
         '--OUTPUT_PREFIX': !Ref OutputPrefix
+        '--CATALOG_DATABASE': !Ref CatalogDatabaseName
       ExecutionProperty:
         MaxConcurrentRuns: 1
       MaxRetries: 0
@@ -55,3 +67,5 @@ Outputs:
   GlueJobName:
     Value: !Ref SilverBatchJob
     Description: Pass this name to the orchestration-monitoring stack.
+  SilverCatalogDatabaseName:
+    Value: !Ref SilverCatalogDatabase

@@ -24,15 +24,18 @@ execution role, a seven-day CloudWatch Logs group, and failure/timeout alarms.
 First upload the driver and library ZIP, deploy the Glue job stack, then upload
 `state-machine.asl.json` and deploy the orchestration stack with the same Glue
 job name. The Glue role must read the Bronze manifest/objects and write the
-dedicated curated prefix; it must also have Glue and CloudWatch job logging
-permissions. No data bucket, role, or catalog tables are created here.
+dedicated curated prefix; it must also have Glue Catalog table/partition
+permissions in `aegisflow_silver` and CloudWatch job logging permissions. The
+Glue stack creates the database and the job creates its tables. No data bucket,
+execution role, or Gold database/views are created here.
 
-The Glue job writes each attempt under `attempts/batch_id=<id>/run_id=<id>/` and
-publishes `_manifests/batch_id=<id>.json` only after all six datasets pass
-metric reconciliation and output writes finish. The marker points to the
-current successful attempt; failed/orphan attempt objects need a retention or
-cleanup policy. Glue Catalog table registration remains a separate step before
-the Gold Athena views can query these outputs.
+The Glue job writes each attempt under `attempts/batch_id=<id>/run_id=<id>/`,
+registers the six accepted and six quarantine partitions, and publishes
+`_manifests/batch_id=<id>.json` after metric reconciliation. Gold views join the
+`batch_publications` table to that marker's run ID, so registered but unmarked
+attempts remain hidden. The marker points to the current successful attempt;
+failed/orphan attempt objects and catalog partitions need a retention or
+cleanup policy.
 
 Example input:
 

@@ -140,16 +140,199 @@ def _read_dataset(spark: Any, dataset: str, uris: tuple[str, ...]) -> Any:
     return frame
 
 
+def _glue_type(data_type: Any) -> str:
+    from pyspark.sql.types import (
+        ArrayType,
+        BinaryType,
+        BooleanType,
+        ByteType,
+        DateType,
+        DecimalType,
+        DoubleType,
+        FloatType,
+        IntegerType,
+        LongType,
+        ShortType,
+        StringType,
+        TimestampType,
+    )
+
+    if isinstance(data_type, StringType):
+        return "string"
+    if isinstance(data_type, BooleanType):
+        return "boolean"
+    if isinstance(data_type, (ByteType, ShortType, IntegerType)):
+        return "int"
+    if isinstance(data_type, LongType):
+        return "bigint"
+    if isinstance(data_type, FloatType):
+        return "float"
+    if isinstance(data_type, DoubleType):
+        return "double"
+    if isinstance(data_type, DecimalType):
+        return data_type.simpleString()
+    if isinstance(data_type, DateType):
+        return "date"
+    if isinstance(data_type, TimestampType):
+        return "timestamp"
+    if isinstance(data_type, BinaryType):
+        return "binary"
+    if isinstance(data_type, ArrayType):
+        return f"array<{_glue_type(data_type.elementType)}>"
+    raise TypeError(f"unsupported Spark type for Glue Catalog: {data_type.simpleString()}")
+
+
+def _parquet_storage_descriptor(frame: Any, location: str) -> dict[str, Any]:
+    columns = [
+        {"Name": field.name, "Type": _glue_type(field.dataType)}
+        for field in frame.schema.fields
+        if field.name != "batch_id"
+    ]
+    return {
+        "Columns": columns,
+        "Location": location,
+        "InputFormat": "org.apache.hadoop.hive.ql.io.parquet.MapredParquetInputFormat",
+        "OutputFormat": "org.apache.hadoop.hive.ql.io.parquet.MapredParquetOutputFormat",
+        "SerdeInfo": {
+            "SerializationLibrary": "org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe",
+            "Parameters": {"serialization.format": "1"},
+        },
+        "Parameters": {"classification": "parquet"},
+    }
+
+
+def _is_entity_not_found(exc: Exception) -> bool:
+    response = getattr(exc, "response", None)
+    code = response.get("Error", {}).get("Code") if isinstance(response, dict) else None
+    return code == "EntityNotFoundException"
+
+
+def _register_parquet_table_and_partition(
+    glue: Any,
+    database: str,
+    table_name: str,
+    frame: Any,
+    table_location: str,
+    partition_location: str,
+    batch_id: str,
+    run_id: str,
+) -> None:
+    partition_keys = [
+        {"Name": "batch_id", "Type": "string"},
+        {"Name": "run_id", "Type": "string"},
+    ]
+    table_input = {
+        "Name": table_name,
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {"EXTERNAL": "TRUE", "classification": "parquet"},
+        "PartitionKeys": partition_keys,
+        "StorageDescriptor": _parquet_storage_descriptor(frame, table_location),
+    }
+    try:
+        existing = glue.get_table(DatabaseName=database, Name=table_name)["Table"]
+    except Exception as exc:
+        if not _is_entity_not_found(exc):
+            raise
+        glue.create_table(DatabaseName=database, TableInput=table_input)
+    else:
+        existing_columns = [
+            (column["Name"], column["Type"])
+            for column in existing["StorageDescriptor"].get("Columns", [])
+        ]
+        expected_columns = [
+            (column["Name"], column["Type"])
+            for column in table_input["StorageDescriptor"]["Columns"]
+        ]
+        existing_partition_keys = [
+            (key.get("Name"), key.get("Type")) for key in existing.get("PartitionKeys", [])
+        ]
+        expected_partition_keys = [(key["Name"], key["Type"]) for key in partition_keys]
+        if existing_columns != expected_columns or existing_partition_keys != expected_partition_keys:
+            raise ValueError(
+                f"Glue Catalog schema differs from current {table_name} output; "
+                "perform an explicit schema migration"
+            )
+
+    values = [batch_id, run_id]
+    partition_input = {
+        "Values": values,
+        "StorageDescriptor": _parquet_storage_descriptor(frame, partition_location),
+        "Parameters": {"classification": "parquet"},
+    }
+    try:
+        glue.get_partition(
+            DatabaseName=database,
+            TableName=table_name,
+            PartitionValues=values,
+        )
+    except Exception as exc:
+        if not _is_entity_not_found(exc):
+            raise
+        glue.create_partition(
+            DatabaseName=database,
+            TableName=table_name,
+            PartitionInput=partition_input,
+        )
+    else:
+        glue.update_partition(
+            DatabaseName=database,
+            TableName=table_name,
+            PartitionValueList=values,
+            PartitionInput=partition_input,
+        )
+
+
+def _ensure_publication_table(glue: Any, database: str, location: str) -> None:
+    table_input = {
+        "Name": "batch_publications",
+        "TableType": "EXTERNAL_TABLE",
+        "Parameters": {"EXTERNAL": "TRUE", "classification": "json"},
+        "PartitionKeys": [],
+        "StorageDescriptor": {
+            "Columns": [
+                {"Name": "batch_id", "Type": "string"},
+                {"Name": "status", "Type": "string"},
+                {"Name": "glue_job_run_id", "Type": "string"},
+            ],
+            "Location": location,
+            "InputFormat": "org.apache.hadoop.mapred.TextInputFormat",
+            "OutputFormat": "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat",
+            "SerdeInfo": {
+                "SerializationLibrary": "org.openx.data.jsonserde.JsonSerDe",
+                "Parameters": {},
+            },
+            "Parameters": {"classification": "json"},
+        },
+    }
+    try:
+        existing = glue.get_table(DatabaseName=database, Name="batch_publications")["Table"]
+    except Exception as exc:
+        if not _is_entity_not_found(exc):
+            raise
+        glue.create_table(DatabaseName=database, TableInput=table_input)
+        return
+
+    existing_columns = [
+        (column["Name"], column["Type"])
+        for column in existing["StorageDescriptor"].get("Columns", [])
+    ]
+    expected_columns = [(column["Name"], column["Type"]) for column in table_input["StorageDescriptor"]["Columns"]]
+    if existing_columns != expected_columns:
+        raise ValueError("Glue batch_publications table has an incompatible schema")
+
+
 def run_job(
     *,
     spark: Any,
     s3: Any,
+    glue: Any,
     batch_id: str,
     manifest_uri: str,
     output_bucket: str,
     output_prefix: str,
     job_name: str,
     job_run_id: str,
+    catalog_database: str,
     event_start: str | None = None,
     event_end: str | None = None,
     commit_job: Any | None = None,
@@ -183,6 +366,7 @@ def run_job(
     )
     quality: dict[str, dict[str, Any]] = {}
     output_uris: dict[str, dict[str, str]] = {}
+    catalog_entries: list[tuple[str, Any, str]] = []
     cached: list[Any] = []
     try:
         for result in results.values():
@@ -195,8 +379,16 @@ def run_job(
                 raise RuntimeError(f"quality metrics do not reconcile for dataset {dataset}")
             silver_uri = f"{attempt_root}/silver/dataset={dataset}"
             quarantine_uri = f"{attempt_root}/quarantine/dataset={dataset}"
-            _write_frame(result.silver, silver_uri)
-            _write_frame(result.quarantine, quarantine_uri)
+            silver_frame = result.silver.drop("batch_id")
+            quarantine_frame = result.quarantine.drop("batch_id")
+            _write_frame(silver_frame, silver_uri)
+            _write_frame(quarantine_frame, quarantine_uri)
+            catalog_entries.extend(
+                [
+                    (dataset, silver_frame, silver_uri),
+                    (f"quarantine_{dataset}", quarantine_frame, quarantine_uri),
+                ]
+            )
             quality[dataset] = metrics
             output_uris[dataset] = {
                 "silver_uri": silver_uri,
@@ -205,6 +397,24 @@ def run_job(
     finally:
         for frame in cached:
             frame.unpersist()
+
+    catalog_root = f"s3://{output_bucket}/{output_prefix}/attempts"
+    for table_name, frame, partition_uri in catalog_entries:
+        _register_parquet_table_and_partition(
+            glue=glue,
+            database=catalog_database,
+            table_name=table_name,
+            frame=frame,
+            table_location=catalog_root,
+            partition_location=partition_uri,
+            batch_id=batch_id,
+            run_id=job_run_id,
+        )
+    _ensure_publication_table(
+        glue=glue,
+        database=catalog_database,
+        location=f"s3://{output_bucket}/{output_prefix}/_manifests/",
+    )
 
     if commit_job is not None:
         commit_job()
@@ -222,7 +432,7 @@ def run_job(
         "outputs": output_uris,
         "quality": quality,
     }
-    body = (json.dumps(marker, indent=2, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+    body = (json.dumps(marker, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
     marker_key = f"{output_prefix}/_manifests/batch_id={batch_id}.json"
     s3.put_object(
         Bucket=output_bucket,
@@ -242,22 +452,33 @@ def main() -> None:
 
     args = getResolvedOptions(
         sys.argv,
-        ["JOB_NAME", "JOB_RUN_ID", "MANIFEST_URI", "BATCH_ID", "OUTPUT_BUCKET", "OUTPUT_PREFIX"],
+        [
+            "JOB_NAME",
+            "JOB_RUN_ID",
+            "MANIFEST_URI",
+            "BATCH_ID",
+            "OUTPUT_BUCKET",
+            "OUTPUT_PREFIX",
+            "CATALOG_DATABASE",
+        ],
     )
     glue_context = GlueContext(SparkContext.getOrCreate())
     job = Job(glue_context)
     job.init(args["JOB_NAME"], args)
     s3 = boto3.client("s3")
+    glue = boto3.client("glue")
 
     result = run_job(
         spark=glue_context.spark_session,
         s3=s3,
+        glue=glue,
         batch_id=args["BATCH_ID"],
         manifest_uri=args["MANIFEST_URI"],
         output_bucket=args["OUTPUT_BUCKET"],
         output_prefix=args["OUTPUT_PREFIX"],
         job_name=args["JOB_NAME"],
         job_run_id=args["JOB_RUN_ID"],
+        catalog_database=args["CATALOG_DATABASE"],
         commit_job=job.commit,
     )
     print(json.dumps({"batch_id": result["batch_id"], "quality": result["quality"]}, sort_keys=True))

@@ -65,8 +65,15 @@ def validate() -> None:
     glue_resources = templates["glue-silver-job.yaml"].get("Resources", {})
     if "BatchStateMachine" not in workflow_resources or "FailedExecutionAlarm" not in workflow_resources:
         raise ValueError("CloudFormation template is missing workflow monitoring resources")
-    if "SilverBatchJob" not in glue_resources:
-        raise ValueError("Glue CloudFormation template is missing SilverBatchJob")
+    if "SilverBatchJob" not in glue_resources or "SilverCatalogDatabase" not in glue_resources:
+        raise ValueError("Glue CloudFormation template is missing the job or Silver Catalog database")
+    glue_job = glue_resources["SilverBatchJob"]["Properties"]
+    catalog_name = {"Ref": "CatalogDatabaseName"}
+    if glue_job["DefaultArguments"].get("--CATALOG_DATABASE") != catalog_name:
+        raise ValueError("Glue job catalog database argument must match its stack database")
+    catalog_properties = glue_resources["SilverCatalogDatabase"]["Properties"]
+    if catalog_properties["DatabaseInput"].get("Name") != catalog_name:
+        raise ValueError("Glue Catalog database name must match the Glue job argument")
     substitutions = workflow_resources["BatchStateMachine"]["Properties"].get(
         "DefinitionSubstitutions", {}
     )
@@ -76,6 +83,16 @@ def validate() -> None:
             "state machine definition substitutions do not match the CloudFormation template: "
             f"placeholders={sorted(placeholders)}, substitutions={sorted(substitutions)}"
         )
+
+    for path in sorted((ROOT / "sql/gold").glob("*.sql")):
+        sql = path.read_text(encoding="utf-8")
+        required = (
+            "aegisflow_silver.batch_publications",
+            "glue_job_run_id",
+            "status = 'SUCCEEDED'",
+        )
+        if any(fragment not in sql for fragment in required):
+            raise ValueError(f"Gold view {path.name} is missing the publication marker gate")
 
 
 if __name__ == "__main__":

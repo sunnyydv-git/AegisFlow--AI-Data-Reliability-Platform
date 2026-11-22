@@ -2,7 +2,7 @@
 
 ## Status
 
-Six PySpark Silver transformations, an AWS Glue driver, attempt-scoped S3 Silver/quarantine publication, and a completion manifest with quality metrics are implemented locally. AWS Glue execution remains unverified. Initial Gold Athena view definitions are in `../sql/gold/` but have not been deployed.
+Six PySpark Silver transformations, an AWS Glue driver, attempt-scoped S3 Silver/quarantine publication, Glue Catalog tables/partitions, and a publication manifest with quality metrics are implemented locally. AWS Glue execution remains unverified. Initial Gold Athena view definitions are in `../sql/gold/` but have not been deployed.
 
 ## Purpose and inputs
 
@@ -22,7 +22,7 @@ Each result has:
 
 Business fraud signals are not a rejection condition. A signal referencing a rejected transaction is quarantined as an unresolved reference. Duplicate losers remain available for investigation; transaction amounts are never summed or reconciled during deduplication.
 
-The accepted dimensions are used as Spark broadcast lookup relations for referential and temporal validation. `transform_batch()` returns lazy DataFrames; the caller controls when and where to materialize them. `processing/glue/silver_batch_job.py` reads a versioned S3 Bronze manifest, verifies object size and SHA-256 metadata, persists outputs beneath a unique Glue run ID, checks count reconciliation, and writes a batch completion marker last. Replaying a batch publishes a new attempt and then updates the marker to that attempt; it does not delete the prior attempt.
+The accepted dimensions are used as Spark broadcast lookup relations for referential and temporal validation. `transform_batch()` returns lazy DataFrames; the caller controls when and where to materialize them. `processing/glue/silver_batch_job.py` reads a versioned S3 Bronze manifest, verifies object size and SHA-256 metadata, persists outputs beneath a unique Glue run ID, checks count reconciliation, registers each output location as a `batch_id`/`run_id` partition, then writes a compact completion marker last. Gold views join the Catalog's `batch_publications` table to the matching batch and run, which hides unmarked attempts. Replaying a batch publishes a new attempt and then updates the marker to that attempt; it does not delete the prior attempt.
 
 Stable reason codes include `REQUIRED_CUSTOMER_ID`, `INVALID_TRANSACTION_TIMESTAMP`, `TRANSACTION_TIMESTAMP_AT_OR_AFTER_WINDOW_END`, `INVALID_AMOUNT`, `DUPLICATE_KEY`, `UNKNOWN_DEVICE_ID`, and `UNKNOWN_TRANSACTION_ID`. The implementation applies dataset-specific codes for nulls, domains, date parsing, references, and temporal relationships.
 
@@ -82,9 +82,9 @@ The job artifacts are ready for a human-operated AWS deployment. Build and uploa
 | Script location | `<existing-bucket>/aegisflow/scripts/silver_batch_job.py` |
 | Input | An existing Bronze completion manifest and the manifest's Parquet keys |
 | Output | Unique attempt prefix under `attempts/`; publish output/quality marker last |
-| Parameters | `MANIFEST_URI` and `BATCH_ID` from Step Functions; output bucket/prefix in Glue job defaults |
-| Role permissions | `s3:GetObject` for Bronze/manifest, `s3:PutObject` for attempt outputs/marker, `s3:ListBucket` scoped to the relevant prefixes, Glue/CloudWatch logging; validate whether the selected S3 commit protocol needs `s3:DeleteObject` scoped only to attempt output cleanup |
+| Parameters | `MANIFEST_URI` and `BATCH_ID` from Step Functions; output bucket/prefix and catalog database in Glue job defaults |
+| Role permissions | `s3:GetObject` for Bronze/manifest, `s3:PutObject` for attempt outputs/marker, `s3:ListBucket` scoped to the relevant prefixes, Glue Catalog table/partition CRUD in `aegisflow_silver`, Glue/CloudWatch logging; validate whether the selected S3 commit protocol needs `s3:DeleteObject` scoped only to attempt output cleanup |
 
-Package the library with `python scripts/package_glue_job.py --output dist/aegisflow_silver_lib.zip`; upload that ZIP and `processing/glue/silver_batch_job.py` to the existing artifact bucket. Deploy the Glue job stack with `JobRoleArn`, artifact locations, `SilverLibraryS3Uri`, `OutputBucket`, and `OutputPrefix`. Then deploy the Step Functions stack with the same job name. The batch marker is the pointer to the current successful run; consumers must not read unmarked attempts. Glue Catalog table/partition registration is not included, so the Gold Athena views remain unavailable until the current Silver outputs are registered.
+Package the library with `python scripts/package_glue_job.py --output dist/aegisflow_silver_lib.zip`; upload that ZIP and `processing/glue/silver_batch_job.py` to the existing artifact bucket. Deploy the Glue job stack with `JobRoleArn`, artifact locations, `SilverLibraryS3Uri`, `OutputBucket`, and `OutputPrefix`. Then deploy the Step Functions stack with the same job name. Grant the Glue role Catalog permissions to create/get the tables and partitions in `aegisflow_silver`. The marker is the publication pointer to the current successful run; the Gold views use it to ignore unmarked attempts. Old attempt files and catalog partitions remain available for a separately managed retention cleanup.
 
 After deployment, validate accepted/rejected row counts and reason codes against the local fixtures, inspect S3 keys and metadata, verify that a failed attempt does not publish a completion marker, and query sample Parquet with Athena only after Catalog registration. Glue is billed while running; use the configured two-worker on-demand job and check AWS Budgets/Cost Explorer. Do not create a NAT gateway for this S3-only path. Cleanup should delete only the dedicated demonstration prefixes after confirming no workflow consumes them.

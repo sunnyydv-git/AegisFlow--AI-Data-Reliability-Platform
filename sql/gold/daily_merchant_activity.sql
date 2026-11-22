@@ -14,6 +14,12 @@ SELECT
 FROM aegisflow_silver.transactions AS t
 JOIN aegisflow_silver.merchants AS m
     ON t.merchant_id = m.merchant_id
+    AND t.batch_id = m.batch_id
+    AND t.run_id = m.run_id
+JOIN aegisflow_silver.batch_publications AS p
+    ON p.batch_id = t.batch_id
+    AND p.glue_job_run_id = t.run_id
+    AND p.status = 'SUCCEEDED'
 GROUP BY
     CAST(t.transaction_timestamp AS DATE),
     t.merchant_id,
