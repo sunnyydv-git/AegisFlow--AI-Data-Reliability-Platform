@@ -229,6 +229,40 @@ def _read_dataset(spark: Any, dataset: str, uris: tuple[str, ...]) -> Any:
     return frame
 
 
+def _load_input_frames(
+    spark: Any,
+    s3: Any,
+    batch: InputBatch,
+    stream_manifest_uris: tuple[str, ...],
+) -> dict[str, Any]:
+    """Load batch Parquet inputs or combine Bronze dimensions with landed facts."""
+    if not stream_manifest_uris:
+        return {
+            dataset: _read_dataset(spark, dataset, uris)
+            for dataset, uris in batch.files.items()
+        }
+
+    dimension_datasets = {"customers", "merchants", "devices"}
+    input_frames = {
+        dataset: _read_dataset(spark, dataset, uris)
+        for dataset, uris in batch.files.items()
+        if dataset in dimension_datasets
+    }
+    event_uris = published_event_uris(s3, stream_manifest_uris)
+    if event_uris:
+        input_frames.update(
+            {
+                dataset: read_streaming_events(spark, event_uris, dataset)
+                for dataset in ("transactions", "login_events", "fraud_signals")
+            }
+        )
+    if not input_frames:
+        raise ValueError(
+            "stream processing requires accepted dimension snapshots in the Bronze manifest"
+        )
+    return input_frames
+
+
 def _glue_type(data_type: Any) -> str:
     from pyspark.sql.types import (
         ArrayType,
@@ -439,30 +473,7 @@ def run_job(
     output_prefix = _validate_output_prefix(
         output_prefix, batch.bronze_prefix, output_bucket == _parse_s3_uri(manifest_uri)[0]
     )
-    if stream_manifest_uris:
-        dimension_datasets = {"customers", "merchants", "devices"}
-        input_frames = {
-            dataset: _read_dataset(spark, dataset, uris)
-            for dataset, uris in batch.files.items()
-            if dataset in dimension_datasets
-        }
-        event_uris = published_event_uris(s3, stream_manifest_uris)
-        if event_uris:
-            input_frames.update(
-                {
-                    dataset: read_streaming_events(spark, event_uris, dataset)
-                    for dataset in ("transactions", "login_events", "fraud_signals")
-                }
-            )
-        if not input_frames:
-            raise ValueError(
-                "stream processing requires accepted dimension snapshots in the Bronze manifest"
-            )
-    else:
-        input_frames = {
-            dataset: _read_dataset(spark, dataset, uris)
-            for dataset, uris in batch.files.items()
-        }
+    input_frames = _load_input_frames(spark, s3, batch, stream_manifest_uris)
     results = transform_batch(
         input_frames,
         batch.batch_id,
