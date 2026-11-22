@@ -2,7 +2,10 @@
 
 **Updated:** 2026-11-22
 
-**Code revision tested:** `58e042c`
+**Full-suite revision:** `58e042c`
+
+**Focused streaming integration revision:** `e2439a0`
+
 **Overall status:** Locally tested; hosted CI and AWS end-to-end verification are
 still outstanding.
 
@@ -12,12 +15,13 @@ still outstanding.
 |---|---|---|
 | Python syntax | Passed | `python -m compileall -q ingestion processing synthetic_data tests scripts` |
 | AWS definition structure | Passed | `python scripts/validate_aws_definitions.py` parsed the CloudFormation YAML, ASL JSON, state references, substitutions, and marker-publication SQL gates. |
-| Repository test suite | 133 passed, 1 skipped | `.venv\Scripts\python.exe -m pytest -q`; completed in 115.91 seconds on Windows. |
+| Repository test suite | 133 passed, 1 skipped | `.venv\Scripts\python.exe -m pytest -q` at `58e042c`; completed in 115.91 seconds on Windows. |
+| Streaming-to-Silver integration | Passed | The updated Spark test also ran directly at `e2439a0`: 1 passed in 31.52 seconds. |
 | Local Parquet-write E2E test | Skipped on this host | Windows Hadoop `winutils.exe` is missing at the configured `HADOOP_HOME`; the test is configured for Ubuntu CI. |
 | Streaming marker and Glue input selection | Passed | Unit tests cover malformed markers, duplicate IDs, Parquet batch compatibility, stream-plus-dimension inputs, and missing dimensions. |
 | Git whitespace check | Passed | `git diff --check` before each milestone commit. |
 | Ruff lint/format and pip-audit | Not run locally | Ruff is not installed in the local virtual environment and package network access is restricted. GitHub Actions installs and runs these checks. |
-| Hosted GitHub Actions | Not confirmed | The Actions page/API could not be fetched from this environment after the push. Check the workflow run for commit `58e042c`. |
+| Hosted GitHub Actions | Not confirmed | The Actions page/API could not be fetched from this environment. Check the latest `main` workflow run. |
 | AWS deployment and runtime | Not performed | AWS account access and console operations belong to the human developer. No AWS resource or service behavior is claimed as verified. |
 
 ## AWS evidence still required
