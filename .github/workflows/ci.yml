@@ -58,6 +58,7 @@ jobs:
           scripts/run_local_pipeline.py
           tests/test_streaming_consumer.py
           tests/test_quality_metrics.py
+          tests/test_glue_stream_inputs.py
 
       - name: Audit installed dependencies for known vulnerabilities
         run: pip-audit

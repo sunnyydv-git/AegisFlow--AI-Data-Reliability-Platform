@@ -97,6 +97,8 @@ def validate() -> None:
         raise ValueError("Glue job catalog database argument must match its stack database")
     if glue_job["DefaultArguments"].get("--enable-continuous-cloudwatch-log") != "true":
         raise ValueError("Glue job must enable continuous CloudWatch logs for EMF quality metrics")
+    if glue_job["DefaultArguments"].get("--STREAM_MANIFEST_URIS") != "[]":
+        raise ValueError("Glue job streaming marker argument must default to an empty JSON array")
     catalog_properties = glue_resources["SilverCatalogDatabase"]["Properties"]
     if catalog_properties["DatabaseInput"].get("Name") != catalog_name:
         raise ValueError("Glue Catalog database name must match the Glue job argument")
@@ -109,6 +111,11 @@ def validate() -> None:
             "state machine definition substitutions do not match the CloudFormation template: "
             f"placeholders={sorted(placeholders)}, substitutions={sorted(substitutions)}"
         )
+    if "RunStreamingSilverJob" not in states:
+        raise ValueError("state machine is missing the streaming-to-Silver Glue path")
+    stream_arguments = states["RunStreamingSilverJob"]["Parameters"]["Arguments"]
+    if stream_arguments.get("--STREAM_MANIFEST_URIS.$") != "States.JsonToString($.stream_manifest_uris)":
+        raise ValueError("streaming marker URIs must be serialized for the Glue job argument")
 
     for path in sorted((ROOT / "sql/gold").glob("*.sql")):
         sql = path.read_text(encoding="utf-8")

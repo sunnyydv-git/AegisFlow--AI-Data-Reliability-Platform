@@ -12,7 +12,23 @@
             { "Variable": "$.batch_id", "StringGreaterThan": "" },
             { "Variable": "$.manifest_uri", "IsPresent": true },
             { "Variable": "$.manifest_uri", "IsString": true },
-            { "Variable": "$.manifest_uri", "StringMatches": "s3://*" }
+            { "Variable": "$.manifest_uri", "StringMatches": "s3://*" },
+            { "Variable": "$.stream_manifest_uris", "IsPresent": true },
+            { "Variable": "$.stream_manifest_uris", "IsArray": true }
+          ],
+          "Next": "RunStreamingSilverJob"
+        },
+        {
+          "And": [
+            { "Variable": "$.batch_id", "IsPresent": true },
+            { "Variable": "$.batch_id", "IsString": true },
+            { "Variable": "$.batch_id", "StringGreaterThan": "" },
+            { "Variable": "$.manifest_uri", "IsPresent": true },
+            { "Variable": "$.manifest_uri", "IsString": true },
+            { "Variable": "$.manifest_uri", "StringMatches": "s3://*" },
+            {
+              "Not": { "Variable": "$.stream_manifest_uris", "IsPresent": true }
+            }
           ],
           "Next": "RunSilverJob"
         }
@@ -27,6 +43,40 @@
         "Arguments": {
           "--MANIFEST_URI.$": "$.manifest_uri",
           "--BATCH_ID.$": "$.batch_id"
+        }
+      },
+      "ResultPath": "$.glue_run",
+      "TimeoutSeconds": 7200,
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Glue.ConcurrentRunsExceededException",
+            "Glue.OperationTimeoutException",
+            "Glue.InternalServiceException"
+          ],
+          "IntervalSeconds": 5,
+          "BackoffRate": 2,
+          "MaxAttempts": 3
+        }
+      ],
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "ResultPath": "$.failure",
+          "Next": "GlueJobFailed"
+        }
+      ],
+      "Next": "ReturnSuccess"
+    },
+    "RunStreamingSilverJob": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::glue:startJobRun.sync",
+      "Parameters": {
+        "JobName": "${GlueJobName}",
+        "Arguments": {
+          "--MANIFEST_URI.$": "$.manifest_uri",
+          "--BATCH_ID.$": "$.batch_id",
+          "--STREAM_MANIFEST_URIS.$": "States.JsonToString($.stream_manifest_uris)"
         }
       },
       "ResultPath": "$.glue_run",

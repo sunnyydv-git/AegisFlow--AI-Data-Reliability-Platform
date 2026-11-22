@@ -56,6 +56,7 @@ Resources:
         '--OUTPUT_BUCKET': !Ref OutputBucket
         '--OUTPUT_PREFIX': !Ref OutputPrefix
         '--CATALOG_DATABASE': !Ref CatalogDatabaseName
+        '--STREAM_MANIFEST_URIS': '[]'
       ExecutionProperty:
         MaxConcurrentRuns: 1
       MaxRetries: 0

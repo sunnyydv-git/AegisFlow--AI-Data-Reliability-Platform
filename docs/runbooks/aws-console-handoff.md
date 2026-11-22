@@ -95,9 +95,12 @@ In the S3 console, upload these files to the existing private artifact bucket:
    publishing. Then run the bounded producer against that named stream with a
    small `--max-events` value.
 4. Confirm Lambda success, checksummed S3 JSONL objects, marker-last manifests,
-   accepted/quarantined counts, and iterator-age/error alarms. Streaming
-   objects can be loaded through `processing.silver.streaming`; direct Glue and
-   Step Functions orchestration for this marker format is not implemented.
+   accepted/quarantined counts, and iterator-age/error alarms. To run streamed
+   facts through Silver, start the Step Functions state machine with its usual
+   Bronze `manifest_uri` and `batch_id`, plus `stream_manifest_uris`: an array
+   of completed Lambda marker S3 URIs. The Bronze manifest must provide accepted
+   customer, merchant, and device snapshots. AWS execution of this integrated
+   path remains to be verified.
 
 ## Cleanup
 

@@ -10,7 +10,10 @@ permanent job failures are terminal failures.
 The Glue job accepts `--MANIFEST_URI` and `--BATCH_ID`, validates the manifest
 and each input object's size and SHA-256 metadata, runs Silver validation, writes
 attempt-scoped Silver/quarantine Parquet, reconciles quality counts, commits the
-Glue job, then publishes a completion manifest last. Its script is
+Glue job, then publishes a completion manifest last. It also accepts optional
+`--STREAM_MANIFEST_URIS`, a JSON array of Lambda completion-marker S3 URIs; the
+Bronze manifest supplies accepted dimension snapshots for those streamed facts.
+Its script is
 `../processing/glue/silver_batch_job.py`; its transformation library is
 packaged with `../scripts/package_glue_job.py`. AWS deployment and runtime
 verification remain pending.
@@ -53,5 +56,11 @@ publication behavior is verified. Step Functions execution logs exclude input
 and output data; the execution history still records terminal state and job
 failure context. The CloudWatch alarm has no notification action by default;
 connect it to an approved SNS topic if notifications are wanted.
+
+For a streaming Silver run, include `stream_manifest_uris` with one or more
+completed Lambda marker URIs in the same input. Each marker contributes only
+its accepted `events.jsonl` object; the Bronze manifest must include dimension
+snapshots needed to validate those facts. Step Functions passes the array to
+the same Glue driver, which verifies checksums before reading the event files.
 
 No AWS deployment or service execution has been performed for this milestone.

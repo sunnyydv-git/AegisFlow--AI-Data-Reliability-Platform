@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
-from processing.silver import transform_batch
+from processing.silver import published_event_uris, read_streaming_events, transform_batch
 
 _BATCH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -100,6 +100,36 @@ def _parse_s3_uri(uri: str) -> tuple[str, str]:
     if not key or "\\" in key or any(part in {".", ".."} for part in key.split("/")):
         raise ValueError("S3 URI key must be non-empty and contain no dot segments")
     return parsed.netloc, key
+
+
+def _parse_stream_manifest_uris(serialized: str | None) -> tuple[str, ...]:
+    """Parse optional Step Functions JSON input listing completed Kinesis markers."""
+    if not serialized or not serialized.strip():
+        return ()
+    try:
+        values = json.loads(serialized)
+    except json.JSONDecodeError as exc:
+        raise ValueError("STREAM_MANIFEST_URIS must be a JSON array of S3 URIs") from exc
+    if not isinstance(values, list) or not values:
+        raise ValueError("STREAM_MANIFEST_URIS must be a non-empty JSON array")
+    if any(not isinstance(value, str) for value in values):
+        raise ValueError("STREAM_MANIFEST_URIS entries must be S3 URI strings")
+    if len(set(values)) != len(values):
+        raise ValueError("STREAM_MANIFEST_URIS must not contain duplicate markers")
+    for uri in values:
+        _, key = _parse_s3_uri(uri)
+        parts = key.split("/")
+        marker_index = len(parts) - 4
+        if (
+            any(not part for part in parts)
+            or marker_index < 0
+            or parts[marker_index] != "_manifests"
+            or not re.fullmatch(r"stream=[A-Za-z0-9_-]+", parts[marker_index + 1])
+            or not re.fullmatch(r"shard=[A-Za-z0-9_-]+", parts[marker_index + 2])
+            or not re.fullmatch(r"batch_id=[0-9a-f]{64}\.json", parts[marker_index + 3])
+        ):
+            raise ValueError(f"not a supported Kinesis completion marker: {uri}")
+    return tuple(sorted(values))
 
 
 def _read_and_validate_manifest(
@@ -392,6 +422,7 @@ def run_job(
     job_name: str,
     job_run_id: str,
     catalog_database: str,
+    stream_manifest_uris: tuple[str, ...] = (),
     event_start: str | None = None,
     event_end: str | None = None,
     commit_job: Any | None = None,
@@ -408,10 +439,30 @@ def run_job(
     output_prefix = _validate_output_prefix(
         output_prefix, batch.bronze_prefix, output_bucket == _parse_s3_uri(manifest_uri)[0]
     )
-    input_frames = {
-        dataset: _read_dataset(spark, dataset, uris)
-        for dataset, uris in batch.files.items()
-    }
+    if stream_manifest_uris:
+        dimension_datasets = {"customers", "merchants", "devices"}
+        input_frames = {
+            dataset: _read_dataset(spark, dataset, uris)
+            for dataset, uris in batch.files.items()
+            if dataset in dimension_datasets
+        }
+        event_uris = published_event_uris(s3, stream_manifest_uris)
+        if event_uris:
+            input_frames.update(
+                {
+                    dataset: read_streaming_events(spark, event_uris, dataset)
+                    for dataset in ("transactions", "login_events", "fraud_signals")
+                }
+            )
+        if not input_frames:
+            raise ValueError(
+                "stream processing requires accepted dimension snapshots in the Bronze manifest"
+            )
+    else:
+        input_frames = {
+            dataset: _read_dataset(spark, dataset, uris)
+            for dataset, uris in batch.files.items()
+        }
     results = transform_batch(
         input_frames,
         batch.batch_id,
@@ -486,6 +537,7 @@ def run_job(
         "bronze_manifest_uri": manifest_uri,
         "glue_job_name": job_name,
         "glue_job_run_id": job_run_id,
+        "stream_manifest_uris": list(stream_manifest_uris),
         "started_at_utc": started_at.isoformat().replace("+00:00", "Z"),
         "completed_at_utc": completed_at.isoformat().replace("+00:00", "Z"),
         "outputs": output_uris,
@@ -522,6 +574,7 @@ def main() -> None:
             "OUTPUT_BUCKET",
             "OUTPUT_PREFIX",
             "CATALOG_DATABASE",
+            "STREAM_MANIFEST_URIS",
         ],
     )
     glue_context = GlueContext(SparkContext.getOrCreate())
@@ -541,6 +594,7 @@ def main() -> None:
         job_name=args["JOB_NAME"],
         job_run_id=args["JOB_RUN_ID"],
         catalog_database=args["CATALOG_DATABASE"],
+        stream_manifest_uris=_parse_stream_manifest_uris(args["STREAM_MANIFEST_URIS"]),
         commit_job=job.commit,
     )
     print(json.dumps({"batch_id": result["batch_id"], "quality": result["quality"]}, sort_keys=True))

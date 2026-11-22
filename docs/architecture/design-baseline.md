@@ -105,9 +105,9 @@ keys, and publishes checksummed batch manifests last. A CloudFormation template
 defines one provisioned Kinesis shard, the Lambda role/function/event mapping,
 short log retention, and error/lag alarms. These resources are code only; AWS
 deployment and verification remain pending. The local Silver adapter reads
-published event objects and applies existing Spark schema contracts; direct
-Glue/Step Functions orchestration and AWS end-to-end verification remain
-pending.
+published event objects and applies existing Spark schema contracts. Glue and
+Step Functions now accept those completed markers plus a Bronze manifest with
+dimension snapshots; AWS end-to-end verification remains pending.
 
 Prefer a temporary Kinesis stream and a finite demonstration run. A continuously running consumer is not part of the initial cost baseline. The consumer design must document at-least-once delivery and use a stable event identifier for duplicate handling; do not claim exactly-once delivery across Kinesis and S3.
 
@@ -243,7 +243,7 @@ deployment stage remain future work.
 | 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Transformations, Glue driver, marker-gated Catalog registration, and S3 publication implemented locally; AWS execution pending |
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, workflow/stream alarms, and post-publication Silver EMF quality metrics implemented locally; AWS deployment pending |
-| 6 - streaming | Temporary Kinesis demo, replay and cleanup | Producer, Lambda S3 consumer, CloudFormation stack, manifest-to-Spark Silver adapter and local tests implemented; AWS deployment and end-to-end verification pending |
+| 6 - streaming | Temporary Kinesis demo, replay and cleanup | Producer, Lambda S3 consumer, CloudFormation stack, manifest-to-Spark Silver adapter, Glue/Step Functions integration, and local tests implemented; AWS deployment and end-to-end verification pending |
 | 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Local batch E2E runner and push/PR/manual quality checks implemented; hosted check result and AWS batch/stream/Athena evidence pending |
 
 ## Initial risk register

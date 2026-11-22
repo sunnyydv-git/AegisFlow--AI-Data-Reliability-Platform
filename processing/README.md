@@ -32,11 +32,13 @@ IDs remain in the log event to keep metric cardinality bounded.
 `processing/silver/streaming.py` resolves accepted event object URIs from
 published Lambda manifests, verifies size/SHA-256 metadata, reads JSON Lines
 with the generator's explicit Spark schemas, and removes duplicate transport
-`event_id` replays. Pass those source-shaped DataFrames to `transform_batch()`
-alongside the required dimension snapshots; Silver business-key deduplication
-and quarantine rules still apply. The Glue driver currently reads the Parquet
-Bronze manifest format rather than streaming JSONL markers, so direct
-stream-to-Glue orchestration remains future work.
+`event_id` replays. The Glue driver accepts an optional list of streaming
+completion markers alongside the Bronze manifest. It validates marker objects,
+reads event JSONL through the adapter, and reuses the same Silver validation,
+quarantine, and marker-last publication path. The Bronze manifest supplies
+accepted customer, merchant, and device snapshots. Step Functions selects this
+branch when its input includes `stream_manifest_uris`; without that field it
+runs the normal Parquet batch path. AWS execution remains unverified.
 
 Stable reason codes include `REQUIRED_CUSTOMER_ID`, `INVALID_TRANSACTION_TIMESTAMP`, `TRANSACTION_TIMESTAMP_AT_OR_AFTER_WINDOW_END`, `INVALID_AMOUNT`, `DUPLICATE_KEY`, `UNKNOWN_DEVICE_ID`, and `UNKNOWN_TRANSACTION_ID`. The implementation applies dataset-specific codes for nulls, domains, date parsing, references, and temporal relationships.
 
