@@ -18,7 +18,7 @@ PySpark Silver transformations, a Glue driver, attempt-scoped Silver/quarantine 
 
 Initial Athena Gold view definitions for daily transactions, merchant activity, login security, and fraud signal trends are in [`sql/gold/`](sql/gold/). They assume Silver tables are registered in `aegisflow_silver`; no Athena database, tables, or views have been deployed.
 
-A Standard Step Functions definition and CloudFormation template for bounded Glue batch orchestration, execution logs, and failure/timeout alarms are in [`orchestration/`](orchestration/) and [`infrastructure/orchestration-monitoring.yaml`](infrastructure/orchestration-monitoring.yaml). They require a deployed Glue job and AWS resources; this repository has not deployed or run them. See [`monitoring/README.md`](monitoring/README.md) for signal coverage and response steps. A bounded Parquet-to-Kinesis producer, Lambda-to-S3 stream landing handler, and optional one-shard consumer stack are implemented in [`ingestion/streaming/`](ingestion/streaming/) and [`infrastructure/streaming-consumer.yaml`](infrastructure/streaming-consumer.yaml); no stream or Lambda resources have been deployed, and streaming records are not yet integrated into Silver.
+A Standard Step Functions definition and CloudFormation template for bounded Glue batch orchestration, execution logs, and failure/timeout alarms are in [`orchestration/`](orchestration/) and [`infrastructure/orchestration-monitoring.yaml`](infrastructure/orchestration-monitoring.yaml). They require a deployed Glue job and AWS resources; this repository has not deployed or run them. See [`monitoring/README.md`](monitoring/README.md) for signal coverage and response steps. A bounded Parquet-to-Kinesis producer, Lambda-to-S3 stream landing handler, and optional one-shard consumer stack are implemented in [`ingestion/streaming/`](ingestion/streaming/) and [`infrastructure/streaming-consumer.yaml`](infrastructure/streaming-consumer.yaml). A local Spark adapter reads published stream manifests into Silver; the Glue/Step Functions path is not yet wired to the stream marker format. No stream or Lambda resources have been deployed.
 
 Push-to-main, pull-request, and manual CI checks are configured in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). The workflow checks Python lint/format, installed dependencies, known dependency vulnerabilities, Python/AWS-definition syntax, and the repository test suite. Its first hosted run after these changes is pending; it has no AWS deployment step.
 
@@ -54,7 +54,10 @@ This diagram is conceptual: local processing code and AWS deployment templates e
 
 - `synthetic_data/`: existing synthetic data generator, configuration, tests, documentation, and dependencies.
 - `data/`: generated datasets; only tiny samples belong in Git under `data/sample/`.
-- `ingestion/`, `processing/`, `data_quality/`, `sql/`, `orchestration/`, `infrastructure/`, and `monitoring/`: reserved for future platform work.
-- `docs/`: architecture, data model, and decision records.
+- `ingestion/`: manifest-backed local/S3 batch staging and bounded Kinesis producer/consumer.
+- `processing/`: six Silver transformations, Glue publisher, stream adapter, local E2E runner, and Athena Gold SQL in `sql/`.
+- `orchestration/`, `infrastructure/`, and `monitoring/`: Step Functions and CloudFormation artifacts, operational signals, and AWS handoffs; deployment is pending.
+- `data_quality/`: reserved folder; reusable quality rules currently live with `processing/silver/`.
+- `docs/`: repository audit, architecture baseline, data dictionary/contracts, and local/AWS runbooks.
 - `scripts/`: developer and operational utilities.
 - `tests/`: repository-level tests.

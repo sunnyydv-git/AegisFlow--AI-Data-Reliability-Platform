@@ -51,10 +51,9 @@ flowchart LR
   Event --> Kin[Kinesis Data Streams]
   Kin --> S3B
   S3B --> Glue[AWS Glue + PySpark]
-  Glue --> S3S[(S3 Silver)]
+  Glue --> S3S[(S3 Silver / quarantine)]
   Glue --> Q[(S3 quarantine)]
-  S3S --> Gold[(S3 Gold)]
-  Gold --> Athena[Amazon Athena]
+  S3S --> Athena[Amazon Athena Gold views]
   Athena --> Analyst[Risk analytics]
   SFN[Step Functions] --> Glue
   EB[EventBridge] --> SFN
@@ -76,10 +75,11 @@ sequenceDiagram
   Dev->>SF: Start execution with batch_id (or scheduled trigger)
   SF->>G: Validate and transform bounded input
   G->>Q: Write rejected rows + reason codes + lineage
-  G->>S: Write accepted Silver, then Gold outputs
+  G->>S: Write accepted Silver and register Catalog partitions
+  G->>S: Publish success marker last
   G-->>SF: Counts, locations, quality status
   SF-->>Dev: Success or categorized failure
-  A->>S: Query catalogued curated tables
+  A->>S: Query only the marker's successful Silver attempt
 ```
 
 ## Streaming workflow proposal and current implementation
@@ -168,23 +168,45 @@ flowchart LR
 
 The CI checks are configured; the OIDC/deployment path in this diagram remains a future gated stage. No AWS OIDC trust or deployment job is configured.
 
-## Proposed storage layout
+## Storage layout and partitions
 
 ```text
-s3://<bucket>/bronze/source=<dataset>/ingest_date=YYYY-MM-DD/batch_id=<id>/...
-s3://<bucket>/silver/<dataset>/...
-s3://<bucket>/quarantine/<dataset>/batch_id=<id>/...
-s3://<bucket>/gold/<subject>/...
+s3://<bucket>/aegisflow/bronze/source=<dataset>/ingest_date=YYYY-MM-DD/batch_id=<id>/...
+s3://<bucket>/aegisflow/bronze/_manifests/batch_id=<id>.json
+s3://<bucket>/aegisflow/curated/attempts/batch_id=<id>/run_id=<run>/silver/dataset=<dataset>/...
+s3://<bucket>/aegisflow/curated/attempts/batch_id=<id>/run_id=<run>/quarantine/dataset=<dataset>/...
+s3://<bucket>/aegisflow/curated/_manifests/batch_id=<id>.json
+s3://<bucket>/aegisflow/streaming/stream=<name>/event_date=<date>/shard=<id>/batch_id=<hash>/events.jsonl
+s3://<bucket>/aegisflow/streaming/_manifests/stream=<name>/shard=<id>/batch_id=<hash>.json
 s3://<bucket>/athena-results/<workgroup>/...
 ```
 
-Bronze is immutable source history. Silver/Gold publication must use batch-scoped deterministic output locations and explicit overwrite/replacement semantics so retries do not append duplicates. Partition choice for curated tables will follow query patterns and measured file sizes; do not partition by high-cardinality IDs. Tiny local development files should not be used to make production file-size claims.
+Bronze is immutable source history. The Glue publisher writes unique attempts,
+registers `batch_id`/`run_id` Catalog partitions, and writes the current
+successful batch marker last. Gold is currently a set of Athena views over
+those Silver partitions, not a separate S3 layer. The local runner uses an
+attempt directory plus a local marker with the same last-write principle.
+Transactions/login source paths retain year/month partitions in Bronze;
+curated Parquet uses batch/run partitions and does not partition by
+high-cardinality business IDs. Tiny development files are functional fixtures,
+not a basis for production file-size claims.
 
-## Silver and quarantine contract proposal
+## Implemented Silver and quarantine contract
 
-For each source record, preserve source dataset, source object/path, batch ID, ingestion timestamp and a stable source row identifier. Evaluate rules without mutating Bronze. Emit one accepted row when all blocking rules pass; otherwise emit the original payload plus a list of stable rejection codes. Quality metrics include input, accepted, rejected, duplicate, and per-rule counts. Whether a row with several failures appears once with multiple reasons is recommended; settle this as a rule contract before implementation.
+For each source record, preserve source dataset, source object/path, batch ID,
+ingestion timestamp and a stable source row identifier. Evaluate rules without
+mutating Bronze. Emit one accepted row when all blocking rules pass; otherwise
+emit a quarantine row with sorted stable rejection codes. Quality metrics
+include input, accepted, quarantined and per-rule counts; a row with multiple
+failures appears once with all applicable reasons. See
+`../data-model/source-to-silver-contracts.md` for exact rules and types.
 
-Fraud signals remain valid behavioral observations and should flow through quality checks like other records. Fraud labels are not equivalent to quarantine status. For duplicate transactions, use `transaction_id`; keep one row per key per batch using a deterministic ordering (source event time, then stable source row ID), and report duplicate counts. Cross-batch conflict handling needs a persisted state/table policy before incremental production use.
+Fraud signals remain valid behavioral observations and flow through quality
+checks like other records. Fraud labels are not equivalent to quarantine
+status. For duplicate transactions, use `transaction_id`; keep one row per key
+per batch using deterministic event time/source lineage ordering, and quarantine
+the losers. Cross-batch key conflict handling still needs a persistent
+state/table policy before incremental production use.
 
 ## Orchestration and failure strategy
 
@@ -204,37 +226,44 @@ Iceberg may provide atomic table updates, schema evolution and snapshot/time-tra
 
 ## CI checks and deployment boundary
 
-`.github/workflows/ci.yml` runs package setup, Python/AWS-definition syntax checks,
-and the repository test suite on pull requests to `main` or manual dispatch. It
-has read-only repository permissions and no AWS credentials. The workflow does
-not deploy; AWS OIDC and a separately reviewed deployment stage remain future
-work.
+`.github/workflows/ci.yml` runs on pushes to `main`, pull requests, and manual
+dispatch. It checks Ruff lint and formatting for new platform code, dependency
+consistency, known dependency vulnerabilities, Python/AWS-definition syntax,
+and the repository tests. It has read-only repository permissions and no AWS
+credentials. The workflow does not deploy; AWS OIDC and a separately reviewed
+deployment stage remain future work.
 
 ## Implementation roadmap
 
 | Milestone | Deliverable | Status |
 |---|---|---|
 | 0 — audit | Actual repository, generator, data and Git state; test baseline | Audit documented; generator untouched |
-| 1 — foundation | Requirements/contracts, root test discovery, style/logging/config decisions | Root test discovery and contracts documented |
+| 1 — foundation | Requirements/contracts, root test discovery, style/logging/config decisions | Root test discovery and contracts documented; Ruff/dependency checks now run in CI |
 | 2 — batch/Bronze | Local batch manifest and S3 adapter with handoff | Implemented and locally tested; AWS pending |
 | 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Transformations, Glue driver, marker-gated Catalog registration, and S3 publication implemented locally; AWS execution pending |
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, workflow/stream alarms, and post-publication Silver EMF quality metrics implemented locally; AWS deployment pending |
 | 6 - streaming | Temporary Kinesis demo, replay and cleanup | Producer, Lambda S3 consumer, CloudFormation stack, manifest-to-Spark Silver adapter and local tests implemented; AWS deployment and end-to-end verification pending |
-| 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Local batch E2E runner and push/PR/manual quality checks implemented; hosted run and AWS batch/stream/Athena evidence pending |
+| 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Local batch E2E runner and push/PR/manual quality checks implemented; hosted check result and AWS batch/stream/Athena evidence pending |
 
 ## Initial risk register
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Root pytest ignores nested tests and generator test assumes its own working directory | CI may pass with zero tests or fail depending on invocation | Normalize discovery and path handling in foundation milestone; assert nonzero collection. |
+| Windows Spark cannot write Parquet without compatible Hadoop binaries | Local end-to-end output fails before publication | Document the Windows requirement; run the write integration test in Ubuntu CI and use WSL/Linux when `winutils.exe` is unavailable. |
 | Iceberg behavior differs across Glue/Athena versions | Curated writes or queries fail | Validate compatibility in a disposable low-cost proof before committing to format. |
 | Tiny development output misleads partition/file-size decisions | Poor Athena performance/cost | Treat dev data as functional fixtures; assess at controlled scale before tuning. |
 | Fraud truth and injected defects are conflated | Invalid analytics and incorrect quarantine counts | Separate semantic fraud signals from record-quality acceptance rules and metrics. |
 | Duplicate keys appear through intentional injection and replay | Double counting | Explicit batch identity, deterministic dedup and idempotent publication. |
 | AWS credit can be consumed unexpectedly | Budget overrun | Budgets/Cost Explorer alerts, on-demand resources, lifecycle and cleanup runbooks; alert is not a cap. |
-| Currency amounts use float64 | Monetary aggregates can have rounding artifacts | Define decimal conversion in Silver; retain original Bronze value and test rounding policy. |
+| Bronze transaction amounts use float64 | Source representation may round before Silver conversion | Retain Bronze unchanged; Silver converts to `decimal(18,2)` with HALF_UP, and Gold groups by source currency. |
 
-## Questions to resolve before dependent implementation
+## Decisions still requiring evidence
 
-No decision is blocking the audit or proposed logical architecture. Before a production-facing schema contract is implemented, confirm the preferred currency normalization policy: preserve source transaction currency and aggregate by `(currency, time)` or convert to a base currency with an explicit synthetic exchange-rate table. The first option is the recommended initial scope because the current generator has currency values but no exchange-rate dataset.
+The initial currency policy is set: preserve source currency and group
+monetary aggregates by `(currency, time)` because the generator has no exchange
+rate table. Before claiming AWS compatibility, run the Glue/Athena proof for
+Parquet Catalog tables and marker-gated views, then verify batch replay, stream
+landing/checkpoint recovery, alarms, and cleanup in `ap-south-1`. Iceberg
+remains a future decision gate until a target-environment proof shows its
+update and maintenance behavior is worth the added cost and operational work.
