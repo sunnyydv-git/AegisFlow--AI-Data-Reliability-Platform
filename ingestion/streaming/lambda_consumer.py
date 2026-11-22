@@ -61,7 +61,15 @@ def land_kinesis_batch(
         identity = "\n".join((stream, shard, first_sequence, last_sequence)).encode("utf-8")
         batch_id = hashlib.sha256(identity).hexdigest()
         base_key = "/".join(
-            part for part in (prefix, f"stream={stream}", f"event_date={day}", f"shard={shard}", f"batch_id={batch_id}") if part
+            part
+            for part in (
+                prefix,
+                f"stream={stream}",
+                f"event_date={day}",
+                f"shard={shard}",
+                f"batch_id={batch_id}",
+            )
+            if part
         )
         accepted = [record["output"] for record in records if record["accepted"]]
         rejected = [record["output"] for record in records if not record["accepted"]]
@@ -82,7 +90,11 @@ def land_kinesis_batch(
                 {"key": key, "size_bytes": len(body), "sha256": hashlib.sha256(body).hexdigest()}
             )
 
-        marker_key = f"{prefix + '/' if prefix else ''}_manifests/stream={stream}/shard={shard}/batch_id={batch_id}.json"
+        marker_prefix = f"{prefix}/" if prefix else ""
+        marker_key = (
+            f"{marker_prefix}_manifests/stream={stream}/shard={shard}/"
+            f"batch_id={batch_id}.json"
+        )
         marker = {
             "version": 1,
             "batch_id": batch_id,
@@ -104,9 +116,15 @@ def land_kinesis_batch(
             ContentType="application/json",
             Metadata={"sha256": hashlib.sha256(marker_body).hexdigest()},
         )
-        published.append({"batch_id": batch_id, "manifest_key": marker_key, **{
-            "record_count": len(records), "accepted_count": len(accepted), "quarantined_count": len(rejected)
-        }})
+        published.append(
+            {
+                "batch_id": batch_id,
+                "manifest_key": marker_key,
+                "record_count": len(records),
+                "accepted_count": len(accepted),
+                "quarantined_count": len(rejected),
+            }
+        )
 
     return {
         "batch_count": len(published),
@@ -186,7 +204,10 @@ def _validate_envelope(raw: bytes) -> str | None:
     if (
         not isinstance(payload, dict)
         or (source_file is not None and not isinstance(source_file, str))
-        or (source_row_number is not None and (not isinstance(source_row_number, int) or source_row_number < 0))
+        or (
+            source_row_number is not None
+            and (not isinstance(source_row_number, int) or source_row_number < 0)
+        )
     ):
         return "INVALID_ENVELOPE_FIELDS"
     try:

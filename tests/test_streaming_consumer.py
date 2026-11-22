@@ -79,7 +79,11 @@ def test_consumer_lands_valid_and_quarantined_rows_then_manifest(tmp_path: Any) 
 
     result = land_kinesis_batch(event, client, bucket="aegisflow-demo", prefix="demo/raw")
 
-    assert (result["record_count"], result["accepted_count"], result["quarantined_count"]) == (2, 1, 1)
+    assert (
+        result["record_count"],
+        result["accepted_count"],
+        result["quarantined_count"],
+    ) == (2, 1, 1)
     manifest_key = result["batches"][0]["manifest_key"]
     assert client.calls[-1] == manifest_key
     marker = json.loads(client.objects[manifest_key])
@@ -163,7 +167,8 @@ def test_published_manifest_rejects_modified_data_object() -> None:
         client,
         bucket="aegisflow-demo",
     )
-    client.metadata[next(key for key in client.objects if key.endswith("events.jsonl"))]["sha256"] = "0" * 64
+    accepted_key = next(key for key in client.objects if key.endswith("events.jsonl"))
+    client.metadata[accepted_key]["sha256"] = "0" * 64
 
     with pytest.raises(ValueError, match="does not match its manifest"):
         published_event_uris(

@@ -20,7 +20,7 @@ Initial Athena Gold view definitions for daily transactions, merchant activity, 
 
 A Standard Step Functions definition and CloudFormation template for bounded Glue batch orchestration, execution logs, and failure/timeout alarms are in [`orchestration/`](orchestration/) and [`infrastructure/orchestration-monitoring.yaml`](infrastructure/orchestration-monitoring.yaml). They require a deployed Glue job and AWS resources; this repository has not deployed or run them. See [`monitoring/README.md`](monitoring/README.md) for signal coverage and response steps. A bounded Parquet-to-Kinesis producer, Lambda-to-S3 stream landing handler, and optional one-shard consumer stack are implemented in [`ingestion/streaming/`](ingestion/streaming/) and [`infrastructure/streaming-consumer.yaml`](infrastructure/streaming-consumer.yaml); no stream or Lambda resources have been deployed, and streaming records are not yet integrated into Silver.
 
-Pull-request and manual CI checks are configured in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). The first hosted run is pending; the workflow runs the existing repository tests and static AWS-definition checks and has no AWS deployment step.
+Push-to-main, pull-request, and manual CI checks are configured in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). The workflow checks Python lint/format, installed dependencies, known dependency vulnerabilities, Python/AWS-definition syntax, and the repository test suite. Its first hosted run after these changes is pending; it has no AWS deployment step.
 
 ## Intended future architecture
 

@@ -221,7 +221,7 @@ work.
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, workflow/stream alarms, and post-publication Silver EMF quality metrics implemented locally; AWS deployment pending |
 | 6 - streaming | Temporary Kinesis demo, replay and cleanup | Producer, Lambda S3 consumer, CloudFormation stack, manifest-to-Spark Silver adapter and local tests implemented; AWS deployment and end-to-end verification pending |
-| 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | PR/manual CI and AWS definition checks implemented locally; first GitHub run and AWS end-to-end evidence pending |
+| 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | Push/PR/manual checks now include Ruff lint/format, dependency consistency and vulnerability audit, AWS-definition validation, and tests; hosted run and AWS end-to-end evidence pending |
 
 ## Initial risk register
 
