@@ -12,8 +12,6 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
-import boto3
-
 from processing.silver import transform_batch
 
 _BATCH_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -21,6 +19,7 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _DATASETS = frozenset(
     {"customers", "merchants", "devices", "transactions", "login_events", "fraud_signals"}
 )
+_QUALITY_METRIC_NAMESPACE = "AegisFlow/DataQuality"
 
 
 @dataclass(frozen=True)
@@ -29,6 +28,66 @@ class InputBatch:
     manifest_uri: str
     bronze_prefix: str
     files: dict[str, tuple[str, ...]]
+
+
+def _quality_emf_event(
+    *,
+    dataset: str,
+    metrics: dict[str, Any],
+    batch_id: str,
+    job_name: str,
+    job_run_id: str,
+    timestamp_ms: int | None = None,
+) -> dict[str, Any]:
+    """Build a CloudWatch Embedded Metric Format event with bounded dimensions."""
+    metric_values = {
+        "InputRows": metrics["input_rows"],
+        "AcceptedRows": metrics["accepted_rows"],
+        "QuarantinedRows": metrics["quarantined_rows"],
+        **{
+            f"Rule_{code}": count
+            for code, count in sorted(metrics.get("rule_counts", {}).items())
+        },
+    }
+    if any(
+        isinstance(value, bool) or not isinstance(value, int) or value < 0
+        for value in metric_values.values()
+    ):
+        raise ValueError("quality EMF metrics must be non-negative integers")
+    if timestamp_ms is None:
+        timestamp_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    return {
+        "_aws": {
+            "Timestamp": timestamp_ms,
+            "CloudWatchMetrics": [
+                {
+                    "Namespace": _QUALITY_METRIC_NAMESPACE,
+                    "Dimensions": [["dataset", "glue_job_name"]],
+                    "Metrics": [{"Name": name, "Unit": "Count"} for name in metric_values],
+                }
+            ],
+        },
+        "dataset": dataset,
+        "glue_job_name": job_name,
+        "batch_id": batch_id,
+        "glue_job_run_id": job_run_id,
+        **metric_values,
+    }
+
+
+def _emit_quality_metrics(
+    quality: dict[str, dict[str, Any]], batch_id: str, job_name: str, job_run_id: str
+) -> None:
+    """Write one EMF log event per published dataset; CloudWatch extracts metrics."""
+    for dataset, metrics in sorted(quality.items()):
+        event = _quality_emf_event(
+            dataset=dataset,
+            metrics=metrics,
+            batch_id=batch_id,
+            job_name=job_name,
+            job_run_id=job_run_id,
+        )
+        print(json.dumps(event, sort_keys=True, separators=(",", ":"), allow_nan=False))
 
 
 def _parse_s3_uri(uri: str) -> tuple[str, str]:
@@ -441,10 +500,13 @@ def run_job(
         ContentType="application/json",
         Metadata={"sha256": hashlib.sha256(body).hexdigest()},
     )
+    _emit_quality_metrics(quality, batch_id, job_name, job_run_id)
     return marker
 
 
 def main() -> None:
+    import boto3
+
     from awsglue.context import GlueContext
     from awsglue.job import Job
     from awsglue.utils import getResolvedOptions

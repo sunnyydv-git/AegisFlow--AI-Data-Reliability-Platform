@@ -219,7 +219,7 @@ work.
 | 2 — batch/Bronze | Local batch manifest and S3 adapter with handoff | Implemented and locally tested; AWS pending |
 | 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Transformations, Glue driver, marker-gated Catalog registration, and S3 publication implemented locally; AWS execution pending |
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
-| 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, logs and failure alarms implemented locally; AWS deployment pending |
+| 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, workflow/stream alarms, and post-publication Silver EMF quality metrics implemented locally; AWS deployment pending |
 | 6 - streaming | Temporary Kinesis demo, replay and cleanup | Producer, Lambda S3 consumer, CloudFormation stack, manifest-to-Spark Silver adapter and local tests implemented; AWS deployment and end-to-end verification pending |
 | 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | PR/manual CI and AWS definition checks implemented locally; first GitHub run and AWS end-to-end evidence pending |
 

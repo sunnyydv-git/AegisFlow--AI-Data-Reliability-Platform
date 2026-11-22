@@ -95,6 +95,8 @@ def validate() -> None:
     catalog_name = {"Ref": "CatalogDatabaseName"}
     if glue_job["DefaultArguments"].get("--CATALOG_DATABASE") != catalog_name:
         raise ValueError("Glue job catalog database argument must match its stack database")
+    if glue_job["DefaultArguments"].get("--enable-continuous-cloudwatch-log") != "true":
+        raise ValueError("Glue job must enable continuous CloudWatch logs for EMF quality metrics")
     catalog_properties = glue_resources["SilverCatalogDatabase"]["Properties"]
     if catalog_properties["DatabaseInput"].get("Name") != catalog_name:
         raise ValueError("Glue Catalog database name must match the Glue job argument")

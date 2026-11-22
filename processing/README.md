@@ -24,6 +24,11 @@ Business fraud signals are not a rejection condition. A signal referencing a rej
 
 The accepted dimensions are used as Spark broadcast lookup relations for referential and temporal validation. `transform_batch()` returns lazy DataFrames; the caller controls when and where to materialize them. `processing/glue/silver_batch_job.py` reads a versioned S3 Bronze manifest, verifies object size and SHA-256 metadata, persists outputs beneath a unique Glue run ID, checks count reconciliation, registers each output location as a `batch_id`/`run_id` partition, then writes a compact completion marker last. Gold views join the Catalog's `batch_publications` table to the matching batch and run, which hides unmarked attempts. Replaying a batch publishes a new attempt and then updates the marker to that attempt; it does not delete the prior attempt.
 
+After successful marker publication, the Glue driver prints one CloudWatch
+Embedded Metric Format event per dataset in the `AegisFlow/DataQuality`
+namespace. The fixed dimensions are dataset and Glue job name; batch and run
+IDs remain in the log event to keep metric cardinality bounded.
+
 `processing/silver/streaming.py` resolves accepted event object URIs from
 published Lambda manifests, verifies size/SHA-256 metadata, reads JSON Lines
 with the generator's explicit Spark schemas, and removes duplicate transport
