@@ -10,6 +10,8 @@ To install its dependencies and run the small development configuration or tests
 
 The Phase 0 inspection and evidence-based design baseline are in [`docs/phase-0-repository-audit.md`](docs/phase-0-repository-audit.md), [`docs/architecture/design-baseline.md`](docs/architecture/design-baseline.md), and [`docs/data-model/data-dictionary.md`](docs/data-model/data-dictionary.md). Platform components described there are proposed; no AWS services are deployed.
 
+The latest local test results, platform limitations, and remaining hosted-CI/AWS evidence gates are tracked in [`docs/runbooks/final-verification-report.md`](docs/runbooks/final-verification-report.md).
+
 The root pytest configuration targets the generator and platform tests. Run it from the repository root with `python -m pytest -q`. Silver typing, validation, deterministic deduplication, and lineage rules are implemented locally in [`processing/silver/`](processing/silver/) and documented in [`docs/data-model/source-to-silver-contracts.md`](docs/data-model/source-to-silver-contracts.md).
 
 Local Parquet batch staging and an optional S3 uploader are implemented in [`ingestion/batch/`](ingestion/batch/). Their tests use temporary files and a fake S3 client. AWS upload has not been run or deployed; see [`ingestion/README.md`](ingestion/README.md) for commands and the human-operated AWS handoff.

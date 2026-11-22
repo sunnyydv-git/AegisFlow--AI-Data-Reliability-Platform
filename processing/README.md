@@ -130,8 +130,9 @@ results = transform_batch(
 devices required for transaction validation; login events require customers
 and devices, while fraud signals require transactions. The stable processing
 `batch_id` is caller-supplied; stream marker IDs remain in source URIs. The
-adapter can run locally against a fake S3 client and local JSONL files, but
-the Glue and Step Functions drivers are not wired to it yet.
+adapter can run locally against a fake S3 client and local JSONL files. The Glue
+driver and Step Functions workflow can also invoke this reader with the
+`stream_manifest_uris` input; deployed execution remains unverified.
 
 ## Tests
 
