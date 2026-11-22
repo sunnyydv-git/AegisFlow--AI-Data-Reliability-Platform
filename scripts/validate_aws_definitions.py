@@ -63,10 +63,34 @@ def validate() -> None:
 
     workflow_resources = templates["orchestration-monitoring.yaml"].get("Resources", {})
     glue_resources = templates["glue-silver-job.yaml"].get("Resources", {})
+    streaming_resources = templates["streaming-consumer.yaml"].get("Resources", {})
     if "BatchStateMachine" not in workflow_resources or "FailedExecutionAlarm" not in workflow_resources:
         raise ValueError("CloudFormation template is missing workflow monitoring resources")
     if "SilverBatchJob" not in glue_resources or "SilverCatalogDatabase" not in glue_resources:
         raise ValueError("Glue CloudFormation template is missing the job or Silver Catalog database")
+    required_streaming_resources = {
+        "EventStream",
+        "StreamConsumer",
+        "StreamEventSourceMapping",
+        "ConsumerErrorsAlarm",
+        "ConsumerThrottlesAlarm",
+        "ConsumerIteratorAgeAlarm",
+    }
+    if required_streaming_resources - streaming_resources.keys():
+        raise ValueError("Streaming CloudFormation template is missing a required consumer resource")
+    mapping = streaming_resources["StreamEventSourceMapping"]["Properties"]
+    if mapping.get("StartingPosition") != "LATEST" or mapping.get("MaximumBatchingWindowInSeconds") != 1:
+        raise ValueError("Streaming event mapping must start at LATEST with a one-second batch window")
+    if mapping.get("BatchSize", 0) > 10 and mapping.get("MaximumBatchingWindowInSeconds", 0) < 1:
+        raise ValueError("Kinesis batches larger than 10 require a batching window of at least one second")
+    stream_properties = streaming_resources["EventStream"]["Properties"]
+    if stream_properties.get("ShardCount") != 1 or stream_properties.get("RetentionPeriodHours") != 24:
+        raise ValueError("Demo Kinesis stream must retain one shard for the minimum 24 hours")
+    consumer_properties = streaming_resources["StreamConsumer"]["Properties"]
+    if consumer_properties.get("Handler") != "ingestion.streaming.lambda_consumer.handler":
+        raise ValueError("Streaming Lambda handler must point to the tested consumer entry point")
+    if consumer_properties.get("Timeout") != 30 or consumer_properties.get("MemorySize") != 256:
+        raise ValueError("Streaming Lambda must use the documented bounded timeout and memory")
     glue_job = glue_resources["SilverBatchJob"]["Properties"]
     catalog_name = {"Ref": "CatalogDatabaseName"}
     if glue_job["DefaultArguments"].get("--CATALOG_DATABASE") != catalog_name:

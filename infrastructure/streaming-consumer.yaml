@@ -1,0 +1,179 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AegisFlow one-shard Kinesis demo with Lambda S3 landing and basic alarms.
+
+Parameters:
+  StreamName:
+    Type: String
+    Default: aegisflow-events-dev
+    AllowedPattern: '[A-Za-z0-9_-]+'
+  FunctionName:
+    Type: String
+    Default: aegisflow-stream-landing-dev
+    AllowedPattern: '[A-Za-z0-9_-]+'
+  LambdaCodeBucket:
+    Type: String
+    Description: Existing private S3 bucket containing the packaged Lambda ZIP.
+  LambdaCodeKey:
+    Type: String
+    Default: aegisflow/artifacts/aegisflow_stream_lambda.zip
+    Description: Object key of the ZIP produced by scripts/package_stream_lambda.py.
+  LandingBucket:
+    Type: String
+    Description: Existing private S3 bucket where streaming JSON Lines are written.
+  LandingPrefix:
+    Type: String
+    Default: aegisflow/streaming
+    AllowedPattern: '[A-Za-z0-9_./=-]+'
+
+Resources:
+  EventStream:
+    Type: AWS::Kinesis::Stream
+    Properties:
+      Name: !Ref StreamName
+      RetentionPeriodHours: 24
+      ShardCount: 1
+      Tags:
+        - Key: Project
+          Value: AegisFlow
+        - Key: Environment
+          Value: Demo
+
+  ConsumerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${FunctionName}'
+      RetentionInDays: 7
+
+  ConsumerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: ReadDemoStreamWriteLandingObjectsAndLogs
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ReadConfiguredStream
+                Effect: Allow
+                Action:
+                  - kinesis:DescribeStream
+                  - kinesis:DescribeStreamSummary
+                  - kinesis:GetRecords
+                  - kinesis:GetShardIterator
+                  - kinesis:ListShards
+                  - kinesis:SubscribeToShard
+                Resource: !GetAtt EventStream.Arn
+              - Sid: WriteOnlyLandingPrefix
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub 'arn:${AWS::Partition}:s3:::${LandingBucket}/${LandingPrefix}/*'
+              - Sid: WriteFunctionLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${FunctionName}:*'
+
+  StreamConsumer:
+    Type: AWS::Lambda::Function
+    DependsOn: ConsumerLogGroup
+    Properties:
+      FunctionName: !Ref FunctionName
+      Runtime: python3.12
+      Handler: ingestion.streaming.lambda_consumer.handler
+      Role: !GetAtt ConsumerRole.Arn
+      Timeout: 30
+      MemorySize: 256
+      Code:
+        S3Bucket: !Ref LambdaCodeBucket
+        S3Key: !Ref LambdaCodeKey
+      Environment:
+        Variables:
+          AEGISFLOW_STREAM_BUCKET: !Ref LandingBucket
+          AEGISFLOW_STREAM_PREFIX: !Ref LandingPrefix
+      Tags:
+        - Key: Project
+          Value: AegisFlow
+        - Key: Environment
+          Value: Demo
+
+  StreamEventSourceMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt EventStream.Arn
+      FunctionName: !Ref StreamConsumer
+      StartingPosition: LATEST
+      BatchSize: 100
+      MaximumBatchingWindowInSeconds: 1
+      ParallelizationFactor: 1
+      BisectBatchOnFunctionError: true
+      Enabled: true
+
+  ConsumerErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Lambda stream landing failures need investigation.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref StreamConsumer
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  ConsumerThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Lambda stream landing throttles need investigation.
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref StreamConsumer
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  ConsumerIteratorAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Kinesis records are waiting too long for the Lambda consumer.
+      Namespace: AWS/Lambda
+      MetricName: IteratorAge
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref StreamConsumer
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 60000
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  StreamName:
+    Value: !Ref EventStream
+  StreamArn:
+    Value: !GetAtt EventStream.Arn
+  ConsumerFunctionName:
+    Value: !Ref StreamConsumer
+  LandingBucketName:
+    Value: !Ref LandingBucket
+  LandingPrefix:
+    Value: !Ref LandingPrefix

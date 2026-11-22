@@ -87,19 +87,22 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   Producer[Bounded Parquet event producer] --> K[Kinesis Data Streams]
-  K --> Consumer[On-demand / short-lived consumer]
-  Consumer --> Validate[Validate event envelope and idempotency key]
-  Validate -->|valid| Raw[(S3 Bronze event objects)]
-  Validate -->|invalid| Bad[(S3 quarantine)]
-  Raw --> Batch[Reuse batch Silver processing]
-  Consumer -. shard position / replay .-> K
-  Consumer -. metrics and errors .-> CW[CloudWatch]
+  K --> Consumer[Lambda event-source mapping]
+  Consumer --> Validate[Validate event envelope and stable event ID]
+  Validate -->|valid| Raw[(S3 event JSON Lines)]
+  Validate -->|invalid| Bad[(S3 quarantine JSON Lines)]
+  Consumer -. checkpoint after successful handler .-> K
+  Consumer -. errors, throttles and iterator age .-> CW[CloudWatch]
 ```
 
-`ingestion.streaming` implements the bounded producer and stable event
-envelope for transaction, login, and fraud-signal rows. The Kinesis consumer,
-S3 event landing, quarantine path, stream provisioning, replay checkpointing,
-and AWS verification remain pending; the diagram describes the target flow.
+`ingestion.streaming` implements the bounded producer, stable event envelope,
+and Lambda consumer for transaction, login, and fraud-signal rows. The consumer
+validates envelopes, writes valid/quarantined JSON Lines to deterministic S3
+keys, and publishes checksummed batch manifests last. A CloudFormation template
+defines one provisioned Kinesis shard, the Lambda role/function/event mapping,
+short log retention, and error/lag alarms. These resources are code only; AWS
+deployment and verification remain pending. Streaming S3 records are not yet
+connected to the batch Silver job.
 
 Prefer a temporary Kinesis stream and a finite demonstration run. A continuously running consumer is not part of the initial cost baseline. The consumer design must document at-least-once delivery and use a stable event identifier for duplicate handling; do not claim exactly-once delivery across Kinesis and S3.
 
@@ -212,7 +215,7 @@ work.
 | 3 — quality/Silver | Six dataset validations, deterministic dedup, quarantine | Transformations, Glue driver, marker-gated Catalog registration, and S3 publication implemented locally; AWS execution pending |
 | 4 - Gold/SQL | Risk summaries, Athena SQL and table-format decision | Four Athena view definitions implemented locally; Athena verification pending |
 | 5 — orchestration/observability | Step Functions, bounded retries, CloudWatch metrics | ASL, CloudFormation, logs and failure alarms implemented locally; AWS deployment pending |
-| 6 - streaming | Temporary Kinesis demo, replay and cleanup | Bounded producer and event envelope implemented locally; consumer, S3 sink, stream lifecycle and AWS verification pending |
+| 6 - streaming | Temporary Kinesis demo, replay and cleanup | Producer, Lambda S3 consumer, CloudFormation stack, package utility and local tests implemented; AWS deployment and end-to-end verification pending |
 | 7 - CI/CD and verification | GitHub Actions, evidence-based end-to-end report | PR/manual CI and AWS definition checks implemented locally; first GitHub run and AWS end-to-end evidence pending |
 
 ## Initial risk register

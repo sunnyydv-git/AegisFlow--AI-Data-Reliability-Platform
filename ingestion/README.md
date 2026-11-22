@@ -132,7 +132,7 @@ still pending.
    such as `aegisflow-events-dev`; do not reuse a business stream.
 2. Package `ingestion/streaming/` into a Lambda deployment ZIP with the
    repository root package path intact. Configure handler
-   `ingestion.streaming.lambda_consumer.handler`, Python 3.11 runtime, 256 MB
+   `ingestion.streaming.lambda_consumer.handler`, Python 3.12 runtime, 256 MB
    memory, and a 30-second timeout. Set `AEGISFLOW_STREAM_BUCKET` to an
    existing private bucket and optionally set `AEGISFLOW_STREAM_PREFIX` (default
    `aegisflow/streaming`). Keep Block Public Access enabled and use the bucket's
