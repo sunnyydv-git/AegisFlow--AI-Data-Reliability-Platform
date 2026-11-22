@@ -50,6 +50,42 @@ python -m pip install -e ".[spark]"
 python -m pytest tests/test_silver_transform.py -q
 ```
 
+### One-command local batch demonstration
+
+The local runner exercises generated Parquet through immutable Bronze staging,
+all six Silver validations, accepted/quarantine Parquet writes, and an atomic
+quality completion marker. It does not use AWS:
+
+```powershell
+# Generate the small deterministic development dataset, if data/dev is empty.
+Push-Location synthetic_data
+python -m generator.main --config generator/config/dev.yaml
+Pop-Location
+
+# From the repository root, after installing the spark extra.
+python -m scripts.run_local_pipeline `
+  --source data/dev `
+  --bronze-root data/bronze-local `
+  --output-root data/silver-local `
+  --batch-id local-dev-2026-11-22 `
+  --ingest-date 2026-11-22
+```
+
+The completion marker is at
+`data/silver-local/_manifests/batch_id=<batch-id>.json`. It points to a unique
+attempt directory containing `silver/dataset=<name>/` and
+`quarantine/dataset=<name>/` Parquet outputs and reconciled per-dataset quality
+counts. Reusing the same batch ID and ingestion date with identical source
+bytes stages Bronze idempotently and publishes a new local attempt; changed
+input under that ID fails closed. Generated files stay ignored by Git.
+
+Local Spark transformations work on Windows without Hadoop binaries, but Spark
+Parquet writes require a compatible `winutils.exe`. This repository's current
+Windows environment does not have it, so the full file-writing integration test
+is skipped there; the same test runs in the Ubuntu GitHub Actions environment.
+For local Windows end-to-end writes, configure `HADOOP_HOME` to a compatible
+Hadoop home, or use WSL/Linux. The runner does not download or install Hadoop.
+
 Example driver outline:
 
 ```python

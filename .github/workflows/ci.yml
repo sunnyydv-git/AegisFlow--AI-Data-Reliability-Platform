@@ -55,6 +55,7 @@ jobs:
           ingestion/streaming/lambda_consumer.py
           processing/silver/streaming.py
           scripts/package_stream_lambda.py
+          scripts/run_local_pipeline.py
           tests/test_streaming_consumer.py
           tests/test_quality_metrics.py
 

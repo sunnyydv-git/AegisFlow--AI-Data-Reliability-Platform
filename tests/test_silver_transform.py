@@ -7,6 +7,7 @@ import os
 import sys
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from pyspark.sql import SparkSession
@@ -15,11 +16,16 @@ from pyspark.sql import functions as F
 from ingestion.streaming.events import build_stream_event
 from processing.silver import transform_batch
 from processing.silver.streaming import read_streaming_events
+from scripts.run_local_pipeline import run_local_pipeline
 
 # The development host has a stale global PYSPARK_PYTHON pointing at a removed
 # Python 3.8 install. Pin local workers to this test process's interpreter.
 os.environ["PYSPARK_PYTHON"] = sys.executable
 os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
+_HAS_WINDOWS_WINUTILS = any(
+    (Path(os.environ.get(variable, "")) / "bin" / "winutils.exe").is_file()
+    for variable in ("HADOOP_HOME", "SPARK_HOME")
+)
 
 
 @pytest.fixture(scope="module")
@@ -234,3 +240,33 @@ def test_streaming_events_become_source_shaped_rows_and_transport_replays_dedupl
     rows = frame.collect()
     assert len(rows) == 1
     assert rows[0]["transaction_id"] == "STREAM-T1"
+
+
+@pytest.mark.skipif(
+    os.name == "nt" and not _HAS_WINDOWS_WINUTILS,
+    reason="local Parquet writes on Windows require Hadoop winutils.exe",
+)
+def test_local_pipeline_publishes_six_dataset_quality_marker(spark: SparkSession, tmp_path) -> None:
+    source = tmp_path / "generator-output"
+    for dataset, frame in _frames(spark).items():
+        frame.write.mode("overwrite").parquet(str(source / dataset))
+
+    marker = run_local_pipeline(
+        source=source,
+        bronze_root=tmp_path / "bronze",
+        output_root=tmp_path / "silver",
+        batch_id="local-e2e-001",
+        spark=spark,
+    )
+
+    marker_path = tmp_path / "silver" / "_manifests" / "batch_id=local-e2e-001.json"
+    assert marker_path.is_file()
+    assert json.loads(marker_path.read_text(encoding="utf-8")) == marker
+    assert marker["status"] == "SUCCEEDED"
+    assert set(marker["quality"]) == {
+        "customers", "merchants", "devices", "transactions", "login_events", "fraud_signals"
+    }
+    for metrics in marker["quality"].values():
+        assert metrics["input_rows"] == metrics["accepted_rows"] + metrics["quarantined_rows"]
+    silver_uri = marker["outputs"]["transactions"]["silver_uri"]
+    assert Path(silver_uri.removeprefix("file:///")).is_dir()
