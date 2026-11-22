@@ -26,9 +26,11 @@ expects an existing role, code artifact bucket, and output bucket.
 execution role, a seven-day CloudWatch Logs group, and failure/timeout alarms.
 First upload the driver and library ZIP, deploy the Glue job stack, then upload
 `state-machine.asl.json` and deploy the orchestration stack with the same Glue
-job name. The Glue role must read the Bronze manifest/objects and write the
-dedicated curated prefix; it must also have Glue Catalog table/partition
-permissions in `aegisflow_silver` and CloudWatch job logging permissions. The
+job name. The Glue role must read the Bronze manifest/objects and, for streaming
+runs, the Lambda completion markers and accepted JSONL objects. It writes only
+the dedicated curated prefix and needs Glue Catalog table/partition permissions
+in `aegisflow_silver` plus CloudWatch job logging permissions. Scope each S3
+action to the relevant source or destination prefixes. The
 Glue stack creates the database and the job creates its tables. No data bucket,
 execution role, or Gold database/views are created here.
 

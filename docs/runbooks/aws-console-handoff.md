@@ -47,10 +47,12 @@ In the S3 console, upload these files to the existing private artifact bucket:
    `ScriptKey`, `SilverLibraryS3Uri`, `OutputBucket`, and `OutputPrefix`. The
    defaults are job `aegisflow-silver-batch-dev`, Glue 5.1, two `G.1X` workers,
    and Catalog database `aegisflow_silver`.
-3. The provided Glue role must read only the Bronze manifest/objects, write only
-   the selected curated prefix, create/update the required Catalog tables and
-   partitions, and write Glue logs. Check the IAM policy against the selected
-   bucket and Catalog resources before starting a job.
+3. The provided Glue role must read the Bronze manifest/objects and, for
+   streaming runs, the Lambda completion markers and accepted JSONL objects. It
+   must write only the selected curated prefix, create/update the required
+   Catalog tables and partitions, and write Glue logs. Scope S3 access to the
+   relevant source/destination prefixes and check the IAM policy against the
+   selected buckets and Catalog resources before starting a job.
 4. Create a stack from `infrastructure/orchestration-monitoring.yaml`. Set
    `GlueJobName` to the Glue stack output and provide `DefinitionBucket` and
    `DefinitionKey`. This creates the Standard Step Functions workflow, a
