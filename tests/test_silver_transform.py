@@ -241,6 +241,20 @@ def test_streaming_events_become_source_shaped_rows_and_transport_replays_dedupl
     assert len(rows) == 1
     assert rows[0]["transaction_id"] == "STREAM-T1"
 
+    dimensions = _frames(spark)
+    results = transform_batch(
+        {
+            "customers": dimensions["customers"],
+            "merchants": dimensions["merchants"],
+            "devices": dimensions["devices"],
+            "transactions": frame,
+        },
+        "stream-silver-1",
+    )
+    accepted = results["transactions"].silver.collect()
+    assert [row["transaction_id"] for row in accepted] == ["STREAM-T1"]
+    assert results["transactions"].metrics()["accepted_rows"] == 1
+
 
 @pytest.mark.skipif(
     os.name == "nt" and not _HAS_WINDOWS_WINUTILS,
