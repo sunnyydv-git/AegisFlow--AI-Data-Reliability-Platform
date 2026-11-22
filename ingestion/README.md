@@ -129,9 +129,9 @@ S3 manifest is a completion marker for one handler batch, not the Bronze batch
 manifest consumed directly by the Glue Silver job. A local/Spark adapter in
 `processing/silver/streaming.py` resolves and checksum-verifies accepted
 `events.jsonl` objects and restores source-shaped frames for the existing Silver
-transformations. The Glue batch driver and Step Functions workflow are not yet
-wired to these streaming markers; deployed streaming-to-Silver execution remains
-pending.
+transformations. The Glue driver and Step Functions workflow accept these
+streaming markers alongside a Bronze manifest containing the required dimension
+snapshots. AWS deployment and streaming-to-Silver execution remain pending.
 
 ### Human-operated AWS handoff
 

@@ -117,16 +117,20 @@ Prefer a temporary Kinesis stream and a finite demonstration run. A continuously
 stateDiagram-v2
   [*] --> ValidateInput
   ValidateInput --> InvalidInput: missing or malformed fields
-  ValidateInput --> RunSilverJob: batch ID and S3 manifest URI present
+  ValidateInput --> RunSilverJob: batch ID and Bronze manifest, no stream markers
+  ValidateInput --> RunStreamingSilverJob: batch ID, Bronze manifest and stream marker list
   RunSilverJob --> RunSilverJob: selected transient errors; bounded retries
+  RunStreamingSilverJob --> RunStreamingSilverJob: selected transient errors; bounded retries
   RunSilverJob --> ReturnSuccess: Glue job succeeds
+  RunStreamingSilverJob --> ReturnSuccess: Glue job succeeds
   RunSilverJob --> GlueJobFailed: permanent failure, exhausted retries, or timeout
+  RunStreamingSilverJob --> GlueJobFailed: permanent failure, exhausted retries, or timeout
   ReturnSuccess --> [*]
   InvalidInput --> [*]
   GlueJobFailed --> [*]
 ```
 
-`orchestration/state-machine.asl.json` implements the bounded batch path above:
+`orchestration/state-machine.asl.json` implements both bounded batch paths above:
 it validates required input fields, starts the named Glue job with `.sync`,
 retries selected transient errors, and returns terminal success/failure. The
 CloudFormation artifact also configures execution logs and failure/timeout
