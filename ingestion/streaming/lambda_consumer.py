@@ -15,6 +15,7 @@ from ingestion.streaming.events import build_stream_event
 
 _DATASETS = frozenset({"transactions", "login_events", "fraud_signals"})
 _SAFE_COMPONENT = re.compile(r"^[A-Za-z0-9_-]+$")
+_STREAM_METRIC_NAMESPACE = "AegisFlow/Streaming"
 
 
 def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
@@ -27,7 +28,47 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
         import boto3
     except ImportError as exc:  # pragma: no cover - present in the AWS Lambda runtime
         raise RuntimeError("the Lambda runtime must include boto3") from exc
-    return land_kinesis_batch(event, boto3.client("s3"), bucket=bucket, prefix=prefix)
+    result = land_kinesis_batch(event, boto3.client("s3"), bucket=bucket, prefix=prefix)
+    metric_event = _stream_emf_event(result)
+    print(json.dumps(metric_event, sort_keys=True, separators=(",", ":"), allow_nan=False))
+    return result
+
+
+def _stream_emf_event(
+    result: Mapping[str, Any], *, timestamp_ms: int | None = None
+) -> dict[str, Any]:
+    """Build bounded-dimension EMF counts for successfully landed Kinesis data."""
+    metrics = {
+        "RecordsReceived": result["record_count"],
+        "RecordsAccepted": result["accepted_count"],
+        "RecordsQuarantined": result["quarantined_count"],
+        "PublishedBatches": result["batch_count"],
+    }
+    if any(
+        isinstance(value, bool) or not isinstance(value, int) or value < 0
+        for value in metrics.values()
+    ):
+        raise ValueError("stream EMF metrics must be non-negative integers")
+    if timestamp_ms is None:
+        timestamp_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    return {
+        "_aws": {
+            "Timestamp": timestamp_ms,
+            "CloudWatchMetrics": [
+                {
+                    "Namespace": _STREAM_METRIC_NAMESPACE,
+                    "Dimensions": [["consumer"]],
+                    "Metrics": [{"Name": name, "Unit": "Count"} for name in metrics],
+                }
+            ],
+        },
+        "consumer": "kinesis-s3-landing",
+        "stream_names": sorted(
+            {str(batch["stream_name"]) for batch in result.get("batches", [])}
+        ),
+        "batch_ids": sorted({str(batch["batch_id"]) for batch in result.get("batches", [])}),
+        **metrics,
+    }
 
 
 def land_kinesis_batch(
@@ -119,6 +160,7 @@ def land_kinesis_batch(
         published.append(
             {
                 "batch_id": batch_id,
+                "stream_name": stream,
                 "manifest_key": marker_key,
                 "record_count": len(records),
                 "accepted_count": len(accepted),

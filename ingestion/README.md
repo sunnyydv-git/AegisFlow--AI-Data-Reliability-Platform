@@ -116,6 +116,10 @@ The marker includes accepted/quarantined counts, sequence boundaries, sizes,
 and SHA-256 checksums. Reprocessing the same Lambda batch overwrites the same
 keys with identical bytes. If S3 fails before marker publication, the handler
 raises so Lambda retries; a retry safely rewrites already-landed objects.
+After the complete invocation succeeds, the handler emits one structured EMF
+log event with received, accepted, quarantined, and published-batch counts.
+It logs aggregate metadata only, never the event payload; no
+`cloudwatch:PutMetricData` permission is required.
 
 This is at-least-once delivery. The Kinesis event source mapping owns shard
 checkpointing and advances only after a successful handler return. Output

@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from ingestion.streaming.events import build_stream_event
-from ingestion.streaming.lambda_consumer import land_kinesis_batch
+from ingestion.streaming.lambda_consumer import land_kinesis_batch, _stream_emf_event
 from processing.silver.streaming import published_event_uris
 
 
@@ -175,3 +175,34 @@ def test_published_manifest_rejects_modified_data_object() -> None:
             client,
             [f"s3://aegisflow-demo/{result['batches'][0]['manifest_key']}"]
         )
+
+
+def test_stream_emf_metrics_have_fixed_dimensions_and_no_event_payload() -> None:
+    event = _stream_emf_event(
+        {
+            "record_count": 5,
+            "accepted_count": 4,
+            "quarantined_count": 1,
+            "batch_count": 2,
+            "batches": [
+                {"batch_id": "a" * 64, "stream_name": "demo-stream"},
+                {"batch_id": "b" * 64, "stream_name": "demo-stream"},
+            ],
+        },
+        timestamp_ms=1234,
+    )
+
+    directive = event["_aws"]["CloudWatchMetrics"][0]
+    assert directive["Namespace"] == "AegisFlow/Streaming"
+    assert directive["Dimensions"] == [["consumer"]]
+    assert {metric["Name"] for metric in directive["Metrics"]} == {
+        "RecordsReceived",
+        "RecordsAccepted",
+        "RecordsQuarantined",
+        "PublishedBatches",
+    }
+    assert event["_aws"]["Timestamp"] == 1234
+    assert event["RecordsReceived"] == event["RecordsAccepted"] + event["RecordsQuarantined"]
+    assert event["stream_names"] == ["demo-stream"]
+    assert "payload" not in event
+    assert "event_id" not in event
