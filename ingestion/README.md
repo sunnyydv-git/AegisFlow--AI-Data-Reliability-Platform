@@ -2,7 +2,7 @@
 
 ## Status
 
-Local Parquet staging, an S3 publication adapter, and a bounded Parquet-to-Kinesis producer are implemented. The Kinesis producer has not been run against AWS. A stream consumer, S3 event sink, and stream infrastructure remain pending.
+Local Parquet staging, an S3 publication adapter, a bounded Parquet-to-Kinesis producer, and a Kinesis-triggered Lambda S3 landing handler are implemented. None have been run against AWS. Stream and Lambda resources remain human-operated.
 
 ## Purpose and flow
 
@@ -91,12 +91,87 @@ be ambiguous, so rerunning may redeliver records. Consumers can deduplicate
 transport retries by `event_id` and must treat the stream as at-least-once.
 
 This milestone supplies the bounded producer only. It does not validate source
-rows, checkpoint shard positions, consume Kinesis, persist raw stream records
-to S3, or quarantine malformed envelopes. Do not claim an end-to-end streaming
-pipeline until those pieces are implemented and verified. For a cost-conscious
-demo, provision one short-lived stream, publish a small fixed limit, collect
-consumer evidence, then delete the dedicated stream after confirming no other
-workflow uses it. No stream has been created by this project.
+rows before publishing. Do not claim an end-to-end AWS streaming pipeline until
+the human-operated resources have been deployed and verified. For a
+cost-conscious demo, provision one short-lived stream, publish a small fixed
+limit, collect consumer evidence, then delete the dedicated resources after
+confirming no other workflow uses them. No stream or Lambda has been created by
+this project.
+
+## Kinesis Lambda consumer and S3 landing
+
+`ingestion.streaming.lambda_consumer.handler` is a Lambda entry point for a
+Kinesis event source mapping. It verifies the versioned envelope and recomputes
+the producer's stable event ID. Valid records are written as JSON Lines under
+`<prefix>/stream=<name>/event_date=<UTC-arrival-date>/shard=<shard>/batch_id=<sha256>/events.jsonl`.
+Malformed JSON, unsupported versions/types, and tampered event identities are
+preserved as base64 in a parallel `quarantine.jsonl` object with a reason code.
+The consumer does not remove or deduplicate duplicate business keys; downstream
+Silver quality checks still own that decision.
+
+For each stream/shard/day group, output keys are derived from stream, shard,
+and first/last Kinesis sequence numbers. Objects are written before a compact
+manifest at `_manifests/stream=<name>/shard=<shard>/batch_id=<sha256>.json`.
+The marker includes accepted/quarantined counts, sequence boundaries, sizes,
+and SHA-256 checksums. Reprocessing the same Lambda batch overwrites the same
+keys with identical bytes. If S3 fails before marker publication, the handler
+raises so Lambda retries; a retry safely rewrites already-landed objects.
+
+This is at-least-once delivery. The Kinesis event source mapping owns shard
+checkpointing and advances only after a successful handler return. Output
+object boundaries can differ if Lambda retries a different sub-batch, so
+consumers should deduplicate transported records by `envelope.event_id`. The
+S3 manifest is a completion marker for one handler batch, not the Bronze batch
+manifest consumed by the Glue Silver job. Streaming-to-Silver integration is
+still pending.
+
+### Human-operated AWS handoff
+
+1. In `ap-south-1`, create a short-lived Kinesis Data Stream with one shard and
+   on-demand or provisioned capacity chosen for the demo. Use a dedicated name
+   such as `aegisflow-events-dev`; do not reuse a business stream.
+2. Package `ingestion/streaming/` into a Lambda deployment ZIP with the
+   repository root package path intact. Configure handler
+   `ingestion.streaming.lambda_consumer.handler`, Python 3.11 runtime, 256 MB
+   memory, and a 30-second timeout. Set `AEGISFLOW_STREAM_BUCKET` to an
+   existing private bucket and optionally set `AEGISFLOW_STREAM_PREFIX` (default
+   `aegisflow/streaming`). Keep Block Public Access enabled and use the bucket's
+   default encryption.
+   From the repository root, create the upload artifact with
+   `python scripts/package_stream_lambda.py`; it writes
+   `dist/aegisflow_stream_lambda.zip` without bundling credentials, generated
+   data, or local caches.
+3. Attach a Kinesis event source mapping for the dedicated stream with starting
+   position `LATEST`, batch size 100, and a one-second maximum batching window.
+   Create the mapping before publishing demo events. Do not enable partial
+   batch responses: the handler publishes a complete invocation and relies on
+   whole-batch retries for marker-last recovery. Retain Kinesis records long
+   enough to allow recovery from a temporary S3 outage.
+4. The Lambda execution role needs CloudWatch Logs write permissions, read
+   access to the one stream (`kinesis:DescribeStream`,
+   `kinesis:DescribeStreamSummary`, `kinesis:ListShards`,
+   `kinesis:GetShardIterator`, `kinesis:GetRecords`, or the equivalent
+   event-source-mapping permissions), and `s3:PutObject` scoped to
+   `<bucket>/<prefix>/*`. No delete or bucket-creation permission is needed.
+   With bucket default SSE-S3, no KMS permissions are needed.
+5. Publish a bounded sample with the producer command above. Confirm the
+   Lambda invocation succeeds, one marker exists per stream/shard/day group,
+   marker counts reconcile to JSON Lines, checksums match object bytes, and
+   malformed records appear only in quarantine. Invoke the same batch again
+   or replay the producer input and confirm deterministic event IDs.
+6. Alarm on Lambda errors/throttles and Kinesis iterator age; inspect the
+   Lambda logs and marker presence after a failure. A successful Lambda return
+   is the Kinesis checkpoint boundary. This project does not configure the
+   event source mapping, alarms, or an AWS dead-letter destination.
+7. Delete the event source mapping, Lambda function/log group, and dedicated
+   stream after the demonstration. Remove only the dedicated streaming S3
+   prefix after confirming no consumer needs its raw records.
+
+The producer must run after the mapping starts at `LATEST`, because that
+position intentionally ignores older records. Lambda, Kinesis shard-hours,
+CloudWatch logs, and S3 requests/storage incur charges; publish only a small
+fixed event limit and review AWS Budgets/Cost Explorer afterward. No AWS resource
+has been created or tested by this repository.
 
 ## Tests
 
