@@ -17,7 +17,8 @@ repository.
    [`../../processing/README.md`](../../processing/README.md),
    [`../../ingestion/README.md`](../../ingestion/README.md), and the templates.
    The human deployment identity needs CloudFormation permissions and must
-   acknowledge IAM resource creation when deploying the streaming stack.
+   acknowledge IAM resource creation (`CAPABILITY_IAM`) when deploying the
+   orchestration or streaming stack; both templates create an IAM role.
 
 ## Build and upload code artifacts
 
