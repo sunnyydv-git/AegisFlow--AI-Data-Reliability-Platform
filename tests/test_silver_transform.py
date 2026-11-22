@@ -12,7 +12,9 @@ import pytest
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
+from ingestion.streaming.events import build_stream_event
 from processing.silver import transform_batch
+from processing.silver.streaming import read_streaming_events
 
 # The development host has a stale global PYSPARK_PYTHON pointing at a removed
 # Python 3.8 install. Pin local workers to this test process's interpreter.
@@ -189,3 +191,46 @@ def test_missing_source_dataset_becomes_typed_empty_result(spark: SparkSession) 
     assert results["fraud_signals"].silver.columns[:6] == [
         "signal_id", "transaction_id", "signal_type", "signal_value", "severity", "detected_at"
     ]
+
+
+def test_streaming_events_become_source_shaped_rows_and_transport_replays_deduplicate(
+    spark: SparkSession, tmp_path
+) -> None:
+    payload = {
+        "transaction_id": "STREAM-T1",
+        "customer_id": "C1",
+        "merchant_id": "M1",
+        "device_id": "D1",
+        "transaction_timestamp": "2026-02-01 10:00:00",
+        "amount": 12.5,
+        "currency": "USD",
+        "payment_method": "CARD",
+        "country": "US",
+        "status": "SUCCESS",
+        "channel": "MOBILE",
+        "ip_address": "10.0.0.1",
+    }
+    event = json.loads(
+        build_stream_event(
+            "transactions", payload, source_file="transactions.parquet", source_row_number=8
+        ).data
+    )
+    first = {
+        "transport": {"stream": "demo", "shard": "shardId-0", "sequence_number": "700"},
+        "envelope": event,
+    }
+    replay = {
+        "transport": {"stream": "demo", "shard": "shardId-0", "sequence_number": "701"},
+        "envelope": event,
+    }
+    first_path = tmp_path / "first.jsonl"
+    replay_path = tmp_path / "replay.jsonl"
+    first_path.write_text(json.dumps(first) + "\n", encoding="utf-8")
+    replay_path.write_text(json.dumps(replay) + "\n", encoding="utf-8")
+
+    frame = read_streaming_events(spark, [str(first_path), str(replay_path)], "transactions")
+
+    assert frame.columns == list(payload)
+    rows = frame.collect()
+    assert len(rows) == 1
+    assert rows[0]["transaction_id"] == "STREAM-T1"

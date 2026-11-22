@@ -26,6 +26,7 @@ a stack from this template, and provide `LambdaCodeBucket`,
 creating the stack. Expected outputs include the stream name/ARN, function
 name, and landing bucket/prefix. Validate by publishing a small fixed event
 limit after stack creation, then confirm invocation counts and S3 manifests.
+The console deployment must acknowledge IAM resource creation (`CAPABILITY_IAM`).
 Alarms have no notification actions; configure a notification destination in
 the account if alerts are required.
 

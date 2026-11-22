@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import io
 import json
 from typing import Any
 
@@ -10,11 +12,13 @@ import pytest
 
 from ingestion.streaming.events import build_stream_event
 from ingestion.streaming.lambda_consumer import land_kinesis_batch
+from processing.silver.streaming import published_event_uris
 
 
 class _MemoryS3:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+        self.metadata: dict[str, dict[str, str]] = {}
         self.calls: list[str] = []
         self.fail_manifest_once = False
 
@@ -27,6 +31,18 @@ class _MemoryS3:
         body = kwargs["Body"]
         assert isinstance(body, bytes)
         self.objects[key] = body
+        metadata = kwargs["Metadata"]
+        assert isinstance(metadata, dict)
+        self.metadata[key] = {str(name): str(value) for name, value in metadata.items()}
+
+    def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        assert Bucket == "aegisflow-demo"
+        return {"Body": io.BytesIO(self.objects[Key])}
+
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        assert Bucket == "aegisflow-demo"
+        body = self.objects[Key]
+        return {"ContentLength": len(body), "Metadata": self.metadata[Key]}
 
 
 def _record(sequence: str, data: bytes, *, arrival: float = 1_795_000_000.0) -> dict[str, Any]:
@@ -46,7 +62,11 @@ def _record(sequence: str, data: bytes, *, arrival: float = 1_795_000_000.0) -> 
 def _valid_event() -> bytes:
     return build_stream_event(
         "transactions",
-        {"transaction_id": "txn-1", "transaction_timestamp": "2026-11-20T12:00:00Z", "customer_id": "c-1"},
+        {
+            "transaction_id": "txn-1",
+            "transaction_timestamp": "2026-11-20T12:00:00Z",
+            "customer_id": "c-1",
+        },
         source_file="part-000.parquet",
         source_row_number=0,
     ).data
@@ -115,3 +135,38 @@ def test_mismatched_event_identity_is_quarantined() -> None:
     assert result["quarantined_count"] == 1
     quarantine = next(key for key in client.objects if key.endswith("quarantine.jsonl"))
     assert json.loads(client.objects[quarantine])["rejection_reason"] == "EVENT_ID_MISMATCH"
+
+
+def test_published_manifest_resolves_only_checksummed_accepted_objects() -> None:
+    client = _MemoryS3()
+    result = land_kinesis_batch(
+        {"Records": [_record("501", _valid_event()), _record("502", b"not-json")]},
+        client,
+        bucket="aegisflow-demo",
+    )
+    marker_key = result["batches"][0]["manifest_key"]
+
+    uris = published_event_uris(client, [f"s3://aegisflow-demo/{marker_key}"])
+
+    assert len(uris) == 1
+    assert uris[0].endswith("/events.jsonl")
+    assert "quarantine.jsonl" not in uris[0]
+    accepted_key = next(key for key in client.objects if key.endswith("events.jsonl"))
+    expected_sha = hashlib.sha256(client.objects[accepted_key]).hexdigest()
+    assert client.metadata[accepted_key]["sha256"] == expected_sha
+
+
+def test_published_manifest_rejects_modified_data_object() -> None:
+    client = _MemoryS3()
+    result = land_kinesis_batch(
+        {"Records": [_record("601", _valid_event())]},
+        client,
+        bucket="aegisflow-demo",
+    )
+    client.metadata[next(key for key in client.objects if key.endswith("events.jsonl"))]["sha256"] = "0" * 64
+
+    with pytest.raises(ValueError, match="does not match its manifest"):
+        published_event_uris(
+            client,
+            [f"s3://aegisflow-demo/{result['batches'][0]['manifest_key']}"]
+        )

@@ -122,8 +122,12 @@ checkpointing and advances only after a successful handler return. Output
 object boundaries can differ if Lambda retries a different sub-batch, so
 consumers should deduplicate transported records by `envelope.event_id`. The
 S3 manifest is a completion marker for one handler batch, not the Bronze batch
-manifest consumed by the Glue Silver job. Streaming-to-Silver integration is
-still pending.
+manifest consumed directly by the Glue Silver job. A local/Spark adapter in
+`processing/silver/streaming.py` resolves and checksum-verifies accepted
+`events.jsonl` objects and restores source-shaped frames for the existing Silver
+transformations. The Glue batch driver and Step Functions workflow are not yet
+wired to these streaming markers; deployed streaming-to-Silver execution remains
+pending.
 
 ### Human-operated AWS handoff
 

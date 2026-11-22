@@ -24,6 +24,15 @@ Business fraud signals are not a rejection condition. A signal referencing a rej
 
 The accepted dimensions are used as Spark broadcast lookup relations for referential and temporal validation. `transform_batch()` returns lazy DataFrames; the caller controls when and where to materialize them. `processing/glue/silver_batch_job.py` reads a versioned S3 Bronze manifest, verifies object size and SHA-256 metadata, persists outputs beneath a unique Glue run ID, checks count reconciliation, registers each output location as a `batch_id`/`run_id` partition, then writes a compact completion marker last. Gold views join the Catalog's `batch_publications` table to the matching batch and run, which hides unmarked attempts. Replaying a batch publishes a new attempt and then updates the marker to that attempt; it does not delete the prior attempt.
 
+`processing/silver/streaming.py` resolves accepted event object URIs from
+published Lambda manifests, verifies size/SHA-256 metadata, reads JSON Lines
+with the generator's explicit Spark schemas, and removes duplicate transport
+`event_id` replays. Pass those source-shaped DataFrames to `transform_batch()`
+alongside the required dimension snapshots; Silver business-key deduplication
+and quarantine rules still apply. The Glue driver currently reads the Parquet
+Bronze manifest format rather than streaming JSONL markers, so direct
+stream-to-Glue orchestration remains future work.
+
 Stable reason codes include `REQUIRED_CUSTOMER_ID`, `INVALID_TRANSACTION_TIMESTAMP`, `TRANSACTION_TIMESTAMP_AT_OR_AFTER_WINDOW_END`, `INVALID_AMOUNT`, `DUPLICATE_KEY`, `UNKNOWN_DEVICE_ID`, and `UNKNOWN_TRANSACTION_ID`. The implementation applies dataset-specific codes for nulls, domains, date parsing, references, and temporal relationships.
 
 ## Local setup and execution
@@ -59,6 +68,27 @@ datasets = {
 ```
 
 That snippet shows reading inputs only. Call `transform_batch(datasets, manifest.batch_id, event_start="2026-01-01", event_end="2026-09-01")`; datasets absent from the manifest are filled with typed empty DataFrames. It may use the manifest's `bronze_key` values with `s3://<bucket>/<prefix>/` instead of local paths. The Glue driver implements the S3 output publication path.
+
+For a Kinesis landing batch, resolve accepted objects from their complete
+manifest markers and load a source-shaped frame:
+
+```python
+from processing.silver import published_event_uris, read_streaming_events, transform_batch
+
+event_uris = published_event_uris(s3_client, marker_uris)
+transactions = read_streaming_events(spark, event_uris, "transactions")
+results = transform_batch(
+    {"transactions": transactions, **dimension_snapshot_frames},
+    batch_id="stream-replay-2026-11-22-001",
+)
+```
+
+`dimension_snapshot_frames` supplies accepted customers, merchants, and
+devices required for transaction validation; login events require customers
+and devices, while fraud signals require transactions. The stable processing
+`batch_id` is caller-supplied; stream marker IDs remain in source URIs. The
+adapter can run locally against a fake S3 client and local JSONL files, but
+the Glue and Step Functions drivers are not wired to it yet.
 
 ## Tests
 
